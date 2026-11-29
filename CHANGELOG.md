@@ -2,6 +2,10 @@
 
 ## Versions
 
+### `0.15.4.1` (2026-11-29)
+
+- Show heatmaps in Caltopo's 3D mode. By @jdthomas #4.
+
 ### `0.15.4.0` (2026-11-25)
 
 - Batch and cache styled heatmap tiles for improved performance. By @gradbot #2.

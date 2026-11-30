@@ -4,6 +4,7 @@
 
 ### `0.15.4.1` (2026-11-29)
 
+- Add support for personal heatmap layers. By @jdthomas #3.
 - Show heatmaps in Caltopo's 3D mode. By @jdthomas #4.
 
 ### `0.15.4.0` (2026-11-25)

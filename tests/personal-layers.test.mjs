@@ -38,6 +38,26 @@ test('personal layers filter by the chosen sport', () => {
   assert.equal(validateLayerPresets([layer]), true);
 });
 
+for (const [activity, name, filter] of [
+  ['winter', 'All Winter Sports', 'sport_AlpineSki,sport_BackcountrySki,sport_IceSkate,sport_NordicSki,sport_Snowboard,sport_Snowshoe'],
+  ['water', 'All Water Sports', 'sport_Canoeing,sport_Kayaking,sport_Kitesurf,sport_Rowing,sport_Sail,sport_StandUpPaddling,sport_Surfing,sport_Swim,sport_Windsurf'],
+]) {
+  test(`${activity} expands to individual sports only for personal heatmaps`, () => {
+    for (const legacy of [false, true]) {
+      const presets = ['personal', 'weekly', 'global'].map((period) => ({
+        activity, color: 'blue', period,
+      }));
+      const [personal, weekly, global] = getLayerConfigs(presets, true, '0.15.4.1', true, legacy, '12345');
+      const url = (config) => new URL(config.template.replace(/{[xyz]}/g, '1'));
+      assert.equal(url(personal).searchParams.get('filter_type'), filter);
+      assert.equal(personal.id, `strava-heatmap-${activity}-personal`);
+      assert.equal(personal.label, `${name} (Personal)`);
+      assert.equal(url(weekly).searchParams.get('sport_types'), activity);
+      assert.ok(url(global).pathname.startsWith(`/identified/globalheat/${activity}/`));
+    }
+  });
+}
+
 test('request rules authenticate personal tiles and nothing else on that host', async (t) => {
   const previous = globalThis.browser;
   globalThis.browser = {

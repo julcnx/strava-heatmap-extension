@@ -152,6 +152,11 @@ const ACTIVITY_GROUPS = {
   ]
 };
 
+const PERSONAL_ACTIVITY_FILTERS = {
+  water: ACTIVITY_GROUPS['Water Sports'].slice(1).join(','),
+  winter: ACTIVITY_GROUPS['Winter Sports'].slice(1).join(','),
+};
+
 export const COLOR_OPTIONS = Object.keys(COLORS).map((key) => [
   key,
   formatLayerColor(key),
@@ -242,7 +247,8 @@ function getTileTemplate(
     return `https://raw.githubusercontent.com/tjasz/strava-heatmap-extension/refs/tags/v${version}/assets/heatmap-fallback-grayscale.png?v=1&${COLOR_PARAM}=${color}&z={z}&x={x}&y={y}`;
   }
   if (period === 'personal') {
-    return `https://personal-heatmaps-external.strava.com/tiles/${athleteId}/grayscale/{z}/{x}/{y}@2x.png?missing=empty&${COLOR_PARAM}=${color}&filter_type=${activity}&include_everyone=true&include_followers_only=true&include_only_me=true&respect_privacy_zones=false&include_commutes=false&t=${timestamp}`;
+    const filterType = PERSONAL_ACTIVITY_FILTERS[activity] ?? activity;
+    return `https://personal-heatmaps-external.strava.com/tiles/${athleteId}/grayscale/{z}/{x}/{y}@2x.png?missing=empty&${COLOR_PARAM}=${color}&filter_type=${filterType}&include_everyone=true&include_followers_only=true&include_only_me=true&respect_privacy_zones=false&include_commutes=false&t=${timestamp}`;
   }
   if (period === 'weekly') {
     const colormap = legacy ? LEGACY_COLORS[color.replace(/_dark$/, '')] : 'grayscale';

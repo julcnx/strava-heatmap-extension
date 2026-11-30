@@ -1,5 +1,7 @@
 import {
 	COLOR_OPTIONS,
+	PERSONAL_FILTER_DEFAULTS,
+	validPersonalDateRange,
 	normalizeGradientStops,
 	parseLayerPresets,
 } from '../clients/common/layers.js';
@@ -81,16 +83,41 @@ export function formatLayerPresets(layerPresets) {
 					}))}`);
 				}
 			}
+			if (period === 'personal' && layer.personalFilters) {
+				const filters = {};
+				for (const [key, fallback] of Object.entries(PERSONAL_FILTER_DEFAULTS)) {
+					if (layer.personalFilters[key] !== undefined && layer.personalFilters[key] !== fallback) {
+						filters[key] = layer.personalFilters[key];
+					}
+				}
+				if (layer.personalFilters.filterByDate) filters.filterByDate = true;
+				for (const key of ['filter_start', 'filter_end']) {
+					if (layer.personalFilters[key]) filters[key] = layer.personalFilters[key];
+				}
+				if (Object.keys(filters).length) {
+					fields.push(`personal=${encodeURIComponent(JSON.stringify(filters))}`);
+				}
+			}
 			return fields.join(':');
 		})
 		.join(';');
 }
 
 export function validateLayerPresets(layerPresets) {
-	for (const { activity, color, gradientStops, period = 'global' } of layerPresets) {
+	for (const { activity, color, gradientStops, period = 'global', personalFilters } of layerPresets) {
 		if (activity === undefined || color === undefined ||
 			!['global', 'weekly', 'personal'].includes(period)) {
 			return false;
+		}
+		if (period === 'personal' && personalFilters !== undefined) {
+			if (!personalFilters || typeof personalFilters !== 'object' ||
+				Array.isArray(personalFilters) ||
+				[...Object.keys(PERSONAL_FILTER_DEFAULTS), 'filterByDate'].some((key) =>
+					personalFilters[key] !== undefined && typeof personalFilters[key] !== 'boolean'
+				) ||
+				(personalFilters.filterByDate && !validPersonalDateRange(personalFilters))) {
+				return false;
+			}
 		}
 		if (
 			color === 'grayscale' &&

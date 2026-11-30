@@ -15,6 +15,8 @@ import {
 import {
   ACTIVITY_OPTIONS,
   COLOR_OPTIONS,
+  PERSONAL_FILTER_DEFAULTS,
+  validPersonalDateRange,
   normalizeGradientStops,
 } from '../clients/common/layers.js';
 import { PALETTES } from '../clients/common/palettes.js';
@@ -320,6 +322,55 @@ function createPeriodSelect(selected = 'global') {
   return select;
 }
 
+function createPersonalControls(filters = {}, changeCallback) {
+  const controls = document.createElement('div');
+  controls.className = 'personal-controls';
+  const labels = {
+    include_everyone: 'Include activities visible to everyone',
+    include_followers_only: 'Include activities visible to followers',
+    include_only_me: 'Include activities visible only to me',
+    include_commutes: 'Show commutes',
+    respect_privacy_zones: 'Respect privacy zones (exclude areas hidden to others)',
+    filterByDate: 'Filter by date',
+  };
+  for (const [key, fallback] of [...Object.entries(PERSONAL_FILTER_DEFAULTS), ['filterByDate', false]]) {
+    const label = document.createElement('label');
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.className = `personal-${key}`;
+    input.checked = filters[key] ?? fallback;
+    input.onchange = () => changeCallback();
+    const text = document.createElement('span');
+    text.textContent = labels[key];
+    label.append(input, text);
+    controls.appendChild(label);
+  }
+  const dates = document.createElement('div');
+  dates.className = 'personal-dates';
+  for (const [key, text] of [['filter_start', 'Start date'], ['filter_end', 'End date']]) {
+    const label = document.createElement('label');
+    label.textContent = text;
+    const input = document.createElement('input');
+    input.type = 'date';
+    input.className = `personal-${key}`;
+    input.value = filters[key] ?? '';
+    input.disabled = !filters.filterByDate;
+    input.required = Boolean(filters.filterByDate);
+    input.onchange = () => changeCallback();
+    label.appendChild(input);
+    dates.appendChild(label);
+  }
+  controls.appendChild(dates);
+  if (filters.filterByDate && !validPersonalDateRange(filters)) {
+    const error = document.createElement('span');
+    error.className = 'personal-date-error';
+    error.textContent = 'Choose valid start and end dates, with the start on or before the end.';
+    error.setAttribute('role', 'alert');
+    controls.appendChild(error);
+  }
+  return controls;
+}
+
 function createLayerItem(
   layer,
   index,
@@ -355,6 +406,9 @@ function createLayerItem(
   main.className = 'layer-main';
   main.append(dragHandle, periodSelect, activitySelect, colorPicker, deleteButton);
   li.appendChild(main);
+  if (layer.period === 'personal') {
+    li.appendChild(createPersonalControls(layer.personalFilters, changeCallback));
+  }
   return li;
 }
 
@@ -397,6 +451,16 @@ function getCurrentLayers() {
       color,
       period: item.querySelector('.layer-period').value,
     };
+    const controls = item.querySelector('.personal-controls');
+    if (layer.period === 'personal' && controls) {
+      layer.personalFilters = {};
+      for (const key of [...Object.keys(PERSONAL_FILTER_DEFAULTS), 'filterByDate']) {
+        layer.personalFilters[key] = controls.querySelector(`.personal-${key}`).checked;
+      }
+      for (const key of ['filter_start', 'filter_end']) {
+        layer.personalFilters[key] = controls.querySelector(`.personal-${key}`).value;
+      }
+    }
     if (gradient) {
       layer.gradientId = gradient.id;
       layer.gradientStops = gradient.gradientStops;

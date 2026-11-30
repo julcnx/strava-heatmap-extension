@@ -1,8 +1,10 @@
 import test from 'node:test';
 import { readFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
-import { getLayerConfigs, parseLayerPresets } from '../src/clients/common/layers.js';
-import { validateLayerPresets } from '../src/background/layers.js';
+import {
+  getLayerConfigs, parseLayerPresets, PERSONAL_FILTER_DEFAULTS, DEFAULT_GRADIENT_STOPS,
+} from '../src/clients/common/layers.js';
+import { formatLayerPresets, validateLayerPresets } from '../src/background/layers.js';
 import { athleteIdFromCredentials } from '../src/background/cookies.js';
 import { updateHeatmapRules } from '../src/background/rules.js';
 
@@ -10,6 +12,66 @@ const presets = [
   { activity: 'all', color: 'orange' },
   { activity: 'all', color: 'blue', period: 'personal' },
 ];
+
+test('personal flags and optional dates survive storage and reach tile requests', () => {
+  for (const color of ['blue', 'grayscale']) {
+    const layer = {
+      activity: 'all', color, period: 'personal',
+      ...(color === 'grayscale' ? {
+        gradientStops: DEFAULT_GRADIENT_STOPS,
+        gradientId: 'test', gradientName: 'Test', gradientEmoji: 'T',
+      } : {}),
+      personalFilters: {
+        ...Object.fromEntries(Object.entries(PERSONAL_FILTER_DEFAULTS).map(([key, value]) => [key, !value])),
+        filterByDate: true, filter_start: '2026-11-01', filter_end: '2026-11-30',
+      },
+    };
+    const restored = parseLayerPresets(formatLayerPresets([layer]));
+    assert.deepEqual(restored, [layer]);
+    assert.equal(validateLayerPresets(restored), true);
+    const params = () => new URL(getLayerConfigs(restored, true, 'test', true, false, '12345')[0]
+      .template.replace(/{[xyz]}/g, '1')).searchParams;
+    for (const [key, value] of Object.entries(layer.personalFilters)) {
+      if (key !== 'filterByDate') assert.equal(params().get(key), String(value));
+    }
+    restored[0].personalFilters.filterByDate = false;
+    assert.equal(params().has('filter_start'), false);
+    assert.equal(params().has('filter_end'), false);
+  }
+});
+
+test('legacy personal presets retain their defaults without date filtering or unsaved changes', () => {
+  const layer = presets[1];
+  const [config] = getLayerConfigs([layer], true, 'test', true, false, '12345');
+  const params = new URL(config.template.replace(/{[xyz]}/g, '1')).searchParams;
+  for (const [key, value] of Object.entries(PERSONAL_FILTER_DEFAULTS)) {
+    assert.equal(params.get(key), String(value));
+  }
+  assert.equal(params.has('filter_start'), false);
+  assert.equal(params.has('filter_end'), false);
+  assert.equal(formatLayerPresets([{ ...layer, personalFilters: {
+    ...PERSONAL_FILTER_DEFAULTS, filterByDate: false, filter_start: '', filter_end: '',
+  } }]), formatLayerPresets([layer]));
+});
+
+test('personal date filtering rejects missing, impossible and reversed ranges', () => {
+  for (const filters of [
+    {},
+    { filter_start: '2026-11-01' },
+    { filter_start: '2026-02-30', filter_end: '2026-03-01' },
+    { filter_start: '2026-11-30', filter_end: '2026-11-01' },
+  ]) {
+    const layer = { ...presets[1], personalFilters: { ...filters, filterByDate: true } };
+    assert.equal(validateLayerPresets([layer]), false);
+    assert.throws(() => getLayerConfigs([layer], true, 'test', true, false, '12345'),
+      /Invalid personal heatmap date range/);
+    layer.personalFilters.filterByDate = false;
+    assert.equal(validateLayerPresets([layer]), true);
+  }
+  for (const key of [...Object.keys(PERSONAL_FILTER_DEFAULTS), 'filterByDate']) {
+    assert.equal(validateLayerPresets([{ ...presets[1], personalFilters: { [key]: 'false' } }]), false);
+  }
+});
 
 test('personal layer targets the athlete\'s tiles and keeps the palette color', () => {
   const configs = getLayerConfigs(presets, true, '0.15.2.0', true, false, '12345');

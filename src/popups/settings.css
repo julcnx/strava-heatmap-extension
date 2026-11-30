@@ -185,6 +185,28 @@ p {
 
 }
 
+.personal-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  font-size: 0.85rem;
+}
+
+.personal-dates {
+  display: flex;
+  gap: 1rem;
+}
+
+.personal-dates label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.personal-date-error {
+  color: #b00020;
+}
+
 .layer-remove,
 .gradient-remove {
   padding: 0.25em;

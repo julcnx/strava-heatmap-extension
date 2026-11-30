@@ -175,6 +175,23 @@ function formatLayerColor(value) {
 // Strava serves personal tiles up to zoom 14. Not every sport filter has tiles.
 const PERSONAL_MAX_ZOOM = 14;
 
+export const PERSONAL_FILTER_DEFAULTS = Object.freeze({
+  include_everyone: true,
+  include_followers_only: true,
+  include_only_me: true,
+  include_commutes: false,
+  respect_privacy_zones: false,
+});
+
+export function validPersonalDateRange(filters) {
+  const validDate = (value) => typeof value === 'string' &&
+    /^\d{4}-\d{2}-\d{2}$/.test(value) &&
+    Number.isFinite(Date.parse(value)) &&
+    new Date(value).toISOString().slice(0, 10) === value;
+  return validDate(filters.filter_start) && validDate(filters.filter_end) &&
+    filters.filter_start <= filters.filter_end;
+}
+
 const PERIOD_SUFFIX = { weekly: ' (Weekly)', personal: ' (Personal)' };
 
 // Creates a layer configuration object
@@ -190,7 +207,8 @@ function getLayerConfig(
   legacy,
   period,
   gradientEmoji,
-  athleteId
+  athleteId,
+  personalFilters
 ) {
   const activityName = ACTIVITIES[activity];
   const colorEmoji = gradientEmoji ?? (COLORS[color] || ['❓'])[0];
@@ -206,7 +224,8 @@ function getLayerConfig(
     version,
     legacy,
     period,
-    athleteId
+    athleteId,
+    personalFilters
   );
   
   return {
@@ -241,14 +260,21 @@ function getTileTemplate(
   version,
   legacy,
   period,
-  athleteId
+  athleteId,
+  personalFilters = {}
 ) {
   if (!authenticated) {
     return `https://raw.githubusercontent.com/tjasz/strava-heatmap-extension/refs/tags/v${version}/assets/heatmap-fallback-grayscale.png?v=1&${COLOR_PARAM}=${color}&z={z}&x={x}&y={y}`;
   }
   if (period === 'personal') {
     const filterType = PERSONAL_ACTIVITY_FILTERS[activity] ?? activity;
-    return `https://personal-heatmaps-external.strava.com/tiles/${athleteId}/grayscale/{z}/{x}/{y}@2x.png?missing=empty&${COLOR_PARAM}=${color}&filter_type=${filterType}&include_everyone=true&include_followers_only=true&include_only_me=true&respect_privacy_zones=false&include_commutes=false&t=${timestamp}`;
+    const filters = Object.entries(PERSONAL_FILTER_DEFAULTS)
+      .map(([key, fallback]) => `${key}=${personalFilters[key] ?? fallback}`);
+    if (personalFilters.filterByDate) {
+      if (!validPersonalDateRange(personalFilters)) throw new Error('Invalid personal heatmap date range.');
+      filters.push(`filter_start=${personalFilters.filter_start}`, `filter_end=${personalFilters.filter_end}`);
+    }
+    return `https://personal-heatmaps-external.strava.com/tiles/${athleteId}/grayscale/{z}/{x}/{y}@2x.png?missing=empty&${COLOR_PARAM}=${color}&filter_type=${filterType}&${filters.join('&')}&t=${timestamp}`;
   }
   if (period === 'weekly') {
     const colormap = legacy ? LEGACY_COLORS[color.replace(/_dark$/, '')] : 'grayscale';
@@ -296,7 +322,8 @@ export function getLayerConfigs(
       legacy,
       period,
       layer.gradientEmoji,
-      athleteId
+      athleteId,
+      layer.personalFilters
     );
     const occurrence = (occurrences.get(config.id) ?? 0) + 1;
     if (color === 'grayscale' && layer.gradientName !== undefined) {
@@ -330,10 +357,15 @@ export function parseLayerPresets(string) {
     const metadata = metadataIndex === -1
       ? {}
       : JSON.parse(decodeURIComponent(gradientFields.splice(metadataIndex, 1)[0].slice(9)));
+    const personalIndex = gradientFields.findIndex((field) => field.startsWith('personal='));
+    const personalFilters = personalIndex === -1
+      ? undefined
+      : JSON.parse(decodeURIComponent(gradientFields.splice(personalIndex, 1)[0].slice(9)));
     return {
       activity,
       color,
       ...(period === undefined ? {} : { period }),
+      ...(personalFilters === undefined ? {} : { personalFilters }),
       ...(color === 'grayscale'
         ? { gradientStops: parseGradientStops(gradientFields), ...metadata }
         : {}),

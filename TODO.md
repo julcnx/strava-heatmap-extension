@@ -9,7 +9,7 @@ Branch `v0.16.0` (renamed from `v0.15.5`, never released), code complete.
 Before:
 
 - [ ] Retest in Chrome and Firefox, after the layer names lost their emoji: swatches in iD's overlay list, layers still ticked, Shift + H and Shift + Q, the new icon (toolbar, logged out in gray, notifications), names in the Strava Slide dropdown, gpx.studio layers
-- [x] `images/screenshot2.png`: new icon, version number removed so it stays current
+- [x] `images/screenshot1.png` (was screenshot2): new icon, version number removed so it stays current
 - [x] Check #43 for 0.15.4 reports: none as of 2026-12-01, no new issues either
 
 Release (see CLAUDE.md):
@@ -19,6 +19,7 @@ Release (see CLAUDE.md):
 - [ ] `npm run build`
 - [ ] Push `master` and `v0.16.0`
 - [ ] Upload both zips, and the three screenshots in `images/`, to the Chrome and Firefox stores
+- [ ] Paste the descriptions in `store/` into the store listings, and the `manifest.json` description into the Firefox summary
 - [ ] Once live: close #32 (Shift + H) and #50 (menu duplicate id errors), tell #43 if Slide changed
 
 ## Next versions

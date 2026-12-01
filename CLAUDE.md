@@ -11,6 +11,14 @@ extension already shows the version being tested:
 
 Work directly on `vX.Y.Z`: don't create extra branches for it.
 
+## While working on a version
+
+- Add every user-visible change to that version's `CHANGELOG.md` entry as it is made.
+- When a change alters how users install, log in, use shortcuts, Slide or
+  gpx.studio, update the store descriptions in `store/` to match the README.
+  The summary in both stores is the `"description"` in `manifest.json` (Chrome
+  reads it from the zip, Firefox needs it pasted).
+
 ## When releasing
 
 1. Run `npm test`, and update the `CHANGELOG.md` date to the release day.

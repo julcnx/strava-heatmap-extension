@@ -2,22 +2,22 @@
 
 What's next, in order. Update it whenever something is done, added or postponed.
 
-## 0.16.0: release planned for 2026-11-29
+## 0.16.0: released 2026-12-01, store upload to do
 
 Branch `v0.16.0` (renamed from `v0.15.5`, never released), code complete.
 
 Before:
 
-- [ ] Retest in Chrome and Firefox, after the layer names lost their emoji: swatches in iD's overlay list, layers still ticked, Shift + H and Shift + Q, the new icon (toolbar, logged out in gray, notifications), names in the Strava Slide dropdown, gpx.studio layers
+- [x] Retest in Chrome and Firefox, after the layer names lost their emoji: swatches in iD's overlay list, layers still ticked, Shift + H and Shift + Q, the new icon (toolbar, logged out in gray, notifications), names in the Strava Slide dropdown, gpx.studio layers
 - [x] `images/screenshot1.png` (was screenshot2): new icon, version number removed so it stays current
 - [x] Check #43 for 0.15.4 reports: none as of 2026-12-01, no new issues either
 
 Release (see CLAUDE.md):
 
-- [ ] Set the date in `CHANGELOG.md`
-- [ ] `npm test` and `npm run slide-lab:check`
-- [ ] `npm run build`
-- [ ] Push `master` and `v0.16.0`
+- [x] Set the date in `CHANGELOG.md`
+- [x] `npm test` and `npm run slide-lab:check` (South Fork Valley still needs too many tiles, as in 0.15.4)
+- [x] `npm run build`
+- [x] Push `master` and `v0.16.0`
 - [ ] Upload both zips, and the three screenshots in `images/`, to the Chrome and Firefox stores
 - [ ] Paste the descriptions in `store/` into the store listings, and the `manifest.json` description into the Firefox summary
 - [ ] Once live: close #32 (Shift + H) and #50 (menu duplicate id errors), tell #43 if Slide changed

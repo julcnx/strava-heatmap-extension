@@ -8,7 +8,8 @@ Branch `v0.16.0` (renamed from `v0.15.5`, never released), code complete.
 
 Before:
 
-- [ ] Retest in Chrome and Firefox, after the layer names lost their emoji: swatches in iD's overlay list, layers still ticked, Shift + H and Shift + Q, names in the Strava Slide dropdown, gpx.studio layers
+- [ ] Retest in Chrome and Firefox, after the layer names lost their emoji: swatches in iD's overlay list, layers still ticked, Shift + H and Shift + Q, the new icon (toolbar, logged out in gray, notifications), names in the Strava Slide dropdown, gpx.studio layers
+- [x] `images/screenshot2.png`: new icon, version number removed so it stays current
 - [x] Check #43 for 0.15.4 reports: none as of 2026-12-01, no new issues either
 
 Release (see CLAUDE.md):

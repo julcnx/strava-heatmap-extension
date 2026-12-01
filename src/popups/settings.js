@@ -323,6 +323,11 @@ function createPeriodSelect(selected = 'global') {
 }
 
 function createPersonalControls(filters = {}, changeCallback) {
+  const section = document.createElement('details');
+  section.className = 'personal-options';
+  const summary = document.createElement('summary');
+  summary.textContent = 'Activity Filters';
+  section.appendChild(summary);
   const controls = document.createElement('div');
   controls.className = 'personal-controls';
   const labels = {
@@ -369,7 +374,8 @@ function createPersonalControls(filters = {}, changeCallback) {
     error.setAttribute('role', 'alert');
     controls.appendChild(error);
   }
-  return controls;
+  section.appendChild(controls);
+  return section;
 }
 
 function createLayerItem(
@@ -408,13 +414,16 @@ function createLayerItem(
   main.append(dragHandle, periodSelect, activitySelect, colorPicker, deleteButton);
   li.appendChild(main);
   if (layer.period === 'personal') {
-    li.appendChild(createPersonalControls(layer.personalFilters, changeCallback));
+    main.appendChild(createPersonalControls(layer.personalFilters, changeCallback));
   }
   return li;
 }
 
 async function renderLayers(layers) {
   const list = document.getElementById('layer-list');
+  const expanded = [...list.children].map((item) =>
+    item.querySelector('.personal-options')?.open ?? false
+  );
   list.innerHTML = '';
 
   layers.forEach((layer, i) => {
@@ -423,6 +432,7 @@ async function renderLayers(layers) {
       i,
       async (index) => {
         layers.splice(index, 1);
+        item.remove();
         await renderLayers(layers);
       },
       async (updateLayer) => {
@@ -431,6 +441,8 @@ async function renderLayers(layers) {
         await renderLayers(current);
       }
     );
+    const options = item.querySelector('.personal-options');
+    if (options) options.open = expanded[i] ?? false;
     list.appendChild(item);
   });
 

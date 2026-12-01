@@ -185,11 +185,41 @@ p {
 
 }
 
+.personal-options {
+  grid-column: 2 / 4;
+  grid-row: 3;
+  font-size: 0.85rem;
+}
+
+.personal-options summary {
+  cursor: pointer;
+  list-style: none;
+}
+
+.personal-options summary::-webkit-details-marker {
+  display: none;
+}
+
+.personal-options summary::before {
+  content: '';
+  display: inline-block;
+  width: 0.4em;
+  height: 0.4em;
+  margin-right: 0.6em;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: rotate(-45deg);
+}
+
+.personal-options[open] summary::before {
+  transform: rotate(45deg);
+}
+
 .personal-controls {
   display: flex;
   flex-direction: column;
   gap: 0.3rem;
-  font-size: 0.85rem;
+  margin-top: 0.5rem;
 }
 
 .personal-dates {

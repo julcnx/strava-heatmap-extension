@@ -75,31 +75,36 @@ test('personal controls edit flags and dates and restore their values on rerende
   const source = (await readFile(new URL('../src/popups/settings.js', import.meta.url), 'utf8'))
     .replace(/^import[\s\S]*?from ['"][^'"]+['"];?/gm, '');
   let item;
+  const list = element('ul');
   const context = vm.createContext({
     document: {
       createElement: element,
-      getElementById: () => element('h1'),
+      getElementById: (id) => id === 'layer-list' ? list : element('h1'),
       addEventListener() {},
-      querySelectorAll: () => [item],
+      querySelectorAll: () => list.children,
     },
     getExtensionName: () => 'Strava Heatmap',
     ACTIVITY_OPTIONS, COLOR_OPTIONS, PALETTES, getGradientOrder, normalizeGradientStops,
     PERSONAL_FILTER_DEFAULTS, validPersonalDateRange,
   });
   vm.runInContext(source, context);
-  const change = () => {
-    const [layer] = context.getCurrentLayers();
-    item = context.createLayerItem(layer, 0, () => {}, change);
-  };
-  item = context.createLayerItem({ activity: 'all', color: 'blue', period: 'personal' },
-    0, () => {}, change);
+  context.updateApplyButton = () => { item = list.children[0]; };
+  await context.renderLayers([{ activity: 'all', color: 'blue', period: 'personal' }]);
   const input = (key) => item.querySelector(`.personal-${key}`);
+  assert.equal(item.querySelector('.personal-options').tagName, 'details');
+  assert.equal(item.querySelector('.personal-options').parentElement,
+    item.querySelector('.layer-main'));
+  assert.equal(item.querySelector('summary').textContent, 'Activity Filters');
+  assert.equal(Boolean(item.querySelector('.personal-options').open), false);
+  assert.equal(item.querySelector('.personal-options').querySelectorAll('input').length, 8);
+  item.querySelector('.personal-options').open = true;
   assert.equal(item.querySelectorAll('input').filter((node) => node.type === 'checkbox').length, 6);
   for (const [key, value] of Object.entries(PERSONAL_FILTER_DEFAULTS)) {
     assert.equal(input(key).checked, value);
     input(key).checked = !value;
     input(key).onchange();
     assert.equal(input(key).checked, !value);
+    assert.equal(item.querySelector('.personal-options').open, true);
   }
   assert.equal(input('filter_start').disabled, true);
   assert.equal(item.querySelector('.personal-dates').hidden, true);

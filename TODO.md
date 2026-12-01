@@ -29,6 +29,7 @@ Release (see CLAUDE.md):
 3. [ ] Tests for the popup, the icon menu and the overlay list
 4. [ ] Slide: rough new lines. Points off the trail block the sections on both sides; ignoring them works but draws wrong lines, so it needs a single-heat check, and only for lines not uploaded yet
 5. [ ] gpx.studio: send the palette swatches as icons, if gpxstudio/gpx.studio#411 is accepted (a PR was offered)
+6. [ ] Slide while drawing (#55): may replace item 4. Also requested: personal heatmap (#53), more palettes (#54)
 
 ## Small things
 

@@ -102,8 +102,10 @@ test('personal controls edit flags and dates and restore their values on rerende
     assert.equal(input(key).checked, !value);
   }
   assert.equal(input('filter_start').disabled, true);
+  assert.equal(item.querySelector('.personal-dates').hidden, true);
   input('filterByDate').checked = true;
   input('filterByDate').onchange();
+  assert.equal(item.querySelector('.personal-dates').hidden, false);
   assert.equal(input('filter_start').disabled, false);
   assert.equal(input('filter_end').required, true);
   assert.ok(item.querySelector('.personal-date-error'));
@@ -116,6 +118,7 @@ test('personal controls edit flags and dates and restore their values on rerende
   assert.equal(validateLayerPresets(context.getCurrentLayers()), true);
   input('filterByDate').checked = false;
   input('filterByDate').onchange();
+  assert.equal(item.querySelector('.personal-dates').hidden, true);
   assert.equal(input('filter_start').disabled, true);
   assert.equal(input('filter_start').value, '2026-11-01');
   for (const period of ['weekly', 'global']) {

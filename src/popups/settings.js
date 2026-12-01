@@ -347,6 +347,7 @@ function createPersonalControls(filters = {}, changeCallback) {
   }
   const dates = document.createElement('div');
   dates.className = 'personal-dates';
+  dates.hidden = !filters.filterByDate;
   for (const [key, text] of [['filter_start', 'Start date'], ['filter_end', 'End date']]) {
     const label = document.createElement('label');
     label.textContent = text;

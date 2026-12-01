@@ -2,7 +2,7 @@
 
 ## Versions
 
-### `0.15.5` (2026-11-22)
+### `0.16.0` (2026-11-22)
 
 - [iD] Shift + H hides or shows only the Strava heatmap, Shift + Q still toggles all overlays (#32)
 - [iD] Fix the overlay list's visibility status and help text for iD's new layout

@@ -18,3 +18,4 @@ Work directly on `vX.Y.Z`: don't create extra branches for it.
 3. Fast-forward `master` to `vX.Y.Z`, then push `master` and `vX.Y.Z`.
 4. Never delete version branches: the logged-out fallback image URL points at
    `refs/heads/vX.Y.Z` (see `getTileTemplate` in `src/clients/common/layers.js`).
+   An unreleased version branch can be renamed: nothing points at it yet.

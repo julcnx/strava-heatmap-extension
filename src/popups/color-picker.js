@@ -92,7 +92,7 @@ export function createColorPicker(selected, changeCallback) {
     }
   };
   button.onclick = () => {
-    // CLicking the button toggles the visibility of the color list
+    // Clicking the button toggles the visibility of the color list
     if (list.hidden) {
       open();
     } else {

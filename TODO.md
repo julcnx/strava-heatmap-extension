@@ -2,7 +2,7 @@
 
 What's next, in order. Update it whenever something is done, added or postponed.
 
-## 0.16.0: released 2026-12-01, store upload to do
+## 0.16.0: released 2026-12-01, live on both stores
 
 Branch `v0.16.0` (renamed from `v0.15.5`, never released), code complete.
 
@@ -18,9 +18,16 @@ Release (see CLAUDE.md):
 - [x] `npm test` and `npm run slide-lab:check` (South Fork Valley still needs too many tiles, as in 0.15.4)
 - [x] `npm run build`
 - [x] Push `master` and `v0.16.0`
-- [ ] Upload both zips, and the three screenshots in `images/`, to the Chrome and Firefox stores
-- [ ] Paste the descriptions in `store/` into the store listings, and the `manifest.json` description into the Firefox summary
-- [ ] Once live: close #32 (Shift + H) and #50 (menu duplicate id errors), tell #43 if Slide changed
+- [x] Upload both zips, and the three screenshots in `images/`, to the Chrome and Firefox stores
+- [x] Paste the descriptions in `store/` into the store listings, and the `manifest.json` description into the Firefox summary
+- [x] Once live: closed #32, noted 0.16.0 on #50 (already closed by rene78); Slide unchanged, nothing on #43
+
+## 0.16.1: released 2026-12-04, store upload to do
+
+- [x] Color picker button toggles the list (#56, PR #57 by tjasz merged into `v0.16.1`)
+- [x] `npm test`, date in `CHANGELOG.md`, `npm run build`, push `master` and `v0.16.1`
+- [ ] Upload both zips to the Chrome and Firefox stores (descriptions and screenshots unchanged)
+- [ ] Once live: close #56 if GitHub did not, and thank tjasz
 
 ## Next versions
 

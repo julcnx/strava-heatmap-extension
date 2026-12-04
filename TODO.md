@@ -27,7 +27,7 @@ Release (see CLAUDE.md):
 - [x] Color picker button toggles the list (#56, PR #57 by tjasz merged into `v0.16.1`)
 - [x] `npm test`, date in `CHANGELOG.md`, `npm run build`, push `master` and `v0.16.1`
 - [ ] Upload both zips to the Chrome and Firefox stores (descriptions and screenshots unchanged)
-- [ ] Once live: close #56 if GitHub did not, and thank tjasz
+- [ ] Once live: thank tjasz on #56 (GitHub closed it when `master` got the fix)
 
 ## Next versions
 

@@ -2,7 +2,7 @@
 
 ## Versions
 
-### `0.16.1` (2026-12-01)
+### `0.16.1` (2026-12-04)
 
 - Settings: clicking the Color button again closes the color list instead of reopening it. By @tjasz (#56, #57)
 

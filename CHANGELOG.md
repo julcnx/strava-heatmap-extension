@@ -4,6 +4,8 @@
 
 ### `0.16.1` (2026-12-01)
 
+- Settings: clicking the Color button again closes the color list instead of reopening it. By @tjasz (#56, #57)
+
 ### `0.16.0` (2026-12-01)
 
 - [iD] Shift + H hides or shows only the Strava heatmap, Shift + Q still toggles all overlays (#32)

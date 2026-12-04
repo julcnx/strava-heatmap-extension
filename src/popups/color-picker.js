@@ -83,7 +83,23 @@ export function createColorPicker(selected, changeCallback) {
     changeCallback();
   }
 
-  button.onclick = open;
+  button.onmousedown = (event) => {
+    // Normally mousedown focuses the button, blurring and closing the list.
+    // The following click then sees a closed list and reopens it.
+    // Prevent that focus change so the click can close the still-open list.
+    if (event.button === 0 && !list.hidden) {
+      event.preventDefault();
+    }
+  };
+  button.onclick = () => {
+    // CLicking the button toggles the visibility of the color list
+    if (list.hidden) {
+      open();
+    } else {
+      close();
+      button.focus();
+    }
+  };
   button.onkeydown = (event) => {
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
     event.preventDefault();

@@ -22,12 +22,12 @@ Release (see CLAUDE.md):
 - [x] Paste the descriptions in `store/` into the store listings, and the `manifest.json` description into the Firefox summary
 - [x] Once live: closed #32, noted 0.16.0 on #50 (already closed by rene78); Slide unchanged, nothing on #43
 
-## 0.16.1: released 2026-12-04, store upload to do
+## 0.16.1: released 2026-12-04, published on both stores
 
 - [x] Color picker button toggles the list (#56, PR #57 by tjasz merged into `v0.16.1`)
 - [x] `npm test`, date in `CHANGELOG.md`, `npm run build`, push `master` and `v0.16.1`
-- [ ] Upload both zips to the Chrome and Firefox stores (descriptions and screenshots unchanged)
-- [ ] Once live: thank tjasz on #56 (GitHub closed it when `master` got the fix)
+- [x] Upload both zips to the Chrome and Firefox stores (descriptions and screenshots unchanged)
+- [x] Thanked tjasz on #56 (GitHub closed it when `master` got the fix)
 
 ## Next versions
 

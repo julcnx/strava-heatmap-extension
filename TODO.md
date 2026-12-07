@@ -31,12 +31,29 @@ Release (see CLAUDE.md):
 
 ## Next versions
 
-1. [ ] `slide-lab:check` with junctions moving, as in iD (it keeps them pinned, so it missed the 450064350 kink). Do it before any other Slide change
-2. [ ] Slide: when a line is too long, slide the part in view, up to the 16 tiles, and say so
-3. [ ] Tests for the popup, the icon menu and the overlay list
-4. [ ] Slide: rough new lines. Points off the trail block the sections on both sides; ignoring them works but draws wrong lines, so it needs a single-heat check, and only for lines not uploaded yet
-5. [ ] gpx.studio: send the palette swatches as icons, if gpxstudio/gpx.studio#411 is accepted (a PR was offered)
-6. [ ] Slide while drawing (#55): may replace item 4. Also requested: personal heatmap (#53), more palettes (#54)
+Next: 0.17.0, with #54 then #55. Start branch `v0.17.0` with the version bump and CHANGELOG entry (CLAUDE.md).
+
+1. [ ] More palettes (#54): Rainbow, and light or dark ramps picked automatically from the background
+   - [ ] Render the `_light` ramps next to the `_dark` ones on light maps and on imagery, faint tracks included. If they lose faint tracks, add only Rainbow (`weekly_rainbow`)
+   - [ ] Check whether iD keeps each imagery source's category (photo, map) from the imagery index. If not, keep a short list of light map ids (OSM Carto, OSM-based styles)
+   - [ ] Light maps get the `_light` ramp, aerial imagery the `_dark` one. Switch on `context.background().on('change')`. No pixel sampling: imagery servers mostly block reading pixels, and the colors would flip while panning from forest to snow
+   - [ ] The editor still shows each color once; the light or dark version follows the background. Existing layers keep their color
+   - [ ] Rainbow: one more entry in `PALETTES` in `scripts/palettes.js`, a swatch in the editor, gpx.studio and the overlay list
+   - [ ] Credit tjasz's fork (commits 1bb8610, cbbc839) in `CHANGELOG.md`
+2. [ ] `slide-lab:check` with junctions moving, as in iD (it keeps them pinned, so it missed the 450064350 kink). Do it before any other Slide change, so before item 3
+3. [ ] Slide drawing mode (#55): a separate mode with its own shortcut, where each click routes along the heat from the previous click. iD's normal drawing stays untouched
+   - [ ] Lab first: a "clicks only" case (few rough clicks per lab way), routed between clicks with `slidePaths()` from tjasz's fork (one shortest-path search on Slide's tracking surface). Judge the lines before any iD work
+   - [ ] Shortcuts: no corridor, so a route can jump to a brighter parallel band or cut a switchback. Limit the search to an area around the two clicks
+   - [ ] Run Slide's band-centre and smoothing passes on each routed section
+   - [ ] Clicks: on an existing node or way, keep iD's snapping. On empty ground, move to the nearest heat within a limit, so a click off the trail doesn't block the route
+   - [ ] iD prototype, built from `window.iD` (`modeDrawLine`, `behaviorDraw`, actions), all available through `id.js`. Routed points go before iD's temporary drawing node; closing and finishing the line must keep working
+   - [ ] Tiles take time: one undo step per click, routed points included. Queue clicks made before the route is ready, or show a dashed preview until it is
+   - [ ] New lines only: existing ways change only with Shift + S
+4. [ ] Slide: when a line is too long, slide the part in view, up to the 16 tiles, and say so
+5. [ ] Tests for the popup, the icon menu and the overlay list
+6. [ ] Slide: rough new lines. Points off the trail block the sections on both sides; ignoring them works but draws wrong lines, so it needs a single-heat check, and only for lines not uploaded yet. The drawing mode (item 3) may replace it
+7. [ ] gpx.studio: send the palette swatches as icons, if gpxstudio/gpx.studio#411 is accepted (a PR was offered)
+8. [ ] Personal heatmap (#53). tjasz suggested Weekly layers too (Premium, no athlete id needed, but coarse for OSM); their two comments of 2026-12-02 are not answered yet
 
 ## Small things
 

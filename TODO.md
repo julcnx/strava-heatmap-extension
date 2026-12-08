@@ -37,6 +37,7 @@ Next: 0.17.0, with #55 (#54 closed). Branch `v0.17.0` started 2026-12-08 (versio
 2. [x] `slide-lab:check` with junctions moving, as in iD: done 2026-12-08, it also records iD refusals (none). Snapshots re-accepted, 28 ways changed
 3. [ ] Slide drawing mode (#55): a separate mode with its own shortcut, where each click routes along the heat from the previous click. iD's normal drawing stays untouched
    - [ ] Lab first: a "clicks only" case (few rough clicks per lab way), routed between clicks with `slidePaths()` from tjasz's fork (one shortest-path search on Slide's tracking surface). Judge the lines before any iD work
+     - 2026-12-08: `npm run slide-lab -- --clicks [ids]` (clicks every 150 m, raw routes, images in `.slide-lab/clicks/`). Follows heat well, tight switchbacks included; fails only where the drawn line has no heat. Open: raw pixel stair-steps (~0.5 points/m), unsnapped first click leaves a stub, a section's end can cross ~50 m of dark ground (556809921), prefers a bright road over a faint drawn link (1568166643 end)
    - [ ] Shortcuts: no corridor, so a route can jump to a brighter parallel band or cut a switchback. Limit the search to an area around the two clicks
    - [ ] Run Slide's band-centre and smoothing passes on each routed section
    - [ ] Clicks: on an existing node or way, keep iD's snapping. On empty ground, move to the nearest heat within a limit, so a click off the trail doesn't block the route

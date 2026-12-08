@@ -24,7 +24,7 @@ import {
   movableFixedIndices,
   selectionUnchanged,
 } from './action.js';
-import { modeSlideDraw } from './draw.js';
+import { modeSlideDraw, reslideAfterDrag } from './draw.js';
 import { loadSlideTiles, slideTileURL } from './tiles.js';
 
 // iD expects menu labels to be functions that append text to a d3 selection;
@@ -551,10 +551,28 @@ export async function setupSlide(
 
   // iD enters its draw-line mode after starting a new line or for Continue.
   // While drawing along the heatmap, enter draw.js's mode for that line instead.
+  // And when iD's drag of a point ends, slide new lines through it again.
   const enter = context.enter;
   // iD re-enters its own draw mode after each click: say why only once.
   const told = new WeakSet();
+  let dragStart = null;
   context.enter = (next) => {
+    const current = context.mode();
+    if (next?.id === 'drag-node') dragStart = context.graph();
+    else if (current?.id === 'drag-node' && dragStart) {
+      const before = dragStart;
+      dragStart = null;
+      const nodeID = current.selectedIDs()[0];
+      enter(next);
+      const node = nodeID && context.hasEntity(nodeID);
+      const moved = node && before.hasEntity(nodeID)?.loc.join() !== node.loc.join();
+      if (moved && drawAlong() && !context.inIntro() && !drawUnavailable())
+        reslideAfterDrag(context, nodeID, {
+          source: heatmapSources()[0],
+          notify: (message) => flash(message, true),
+        });
+      return;
+    }
     if (next?.id !== 'draw-line' || next.stravaSlide || !drawAlong() || context.inIntro())
       return enter(next);
     const way = context.hasEntity(next.wayID);

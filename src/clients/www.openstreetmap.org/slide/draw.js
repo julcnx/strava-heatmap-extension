@@ -3,7 +3,8 @@
  * index.js), iD's own line drawing, a new line or Continue, is taken over by
  * this mode. Each click lands on the middle of the nearest heat (snapToHeat),
  * and the section from the previous click is slid along the heat, so every
- * click is one undo step with its section already fitted.
+ * click is one undo step with its section already fitted. Dragging a point of
+ * a new line slides the sections on both sides again (reslideAfterDrag).
  *
  * Clicks on an existing node or way keep iD's snapping. A click with no heat
  * nearby is placed as clicked, with a straight section, like iD's normal
@@ -25,6 +26,126 @@ import { loadSlideTiles } from './tiles.js';
 
 const ANNOTATION = 'Continued a line along the Strava heatmap.';
 
+// Points placed by a click (or moved by a drag): the sections between them
+// are what was slid, so a drag slides again up to the next ones.
+const clickPoints = new Set();
+
+// Heat raster around these points.
+async function heatRaster(locations, source, signal) {
+  const loaded = await loadSlideTiles(locations, source, signal);
+  return createHeatmapRaster(loaded.tiles, loaded.zoom, loaded.bounds);
+}
+
+// Other mapped roads and paths near the section: their heat is theirs.
+function otherWays(context, graph, locations, wayID) {
+  const extent = window.iD
+    .geoExtent(
+      [Math.min(...locations.map((l) => l[0])), Math.min(...locations.map((l) => l[1]))],
+      [Math.max(...locations.map((l) => l[0])), Math.max(...locations.map((l) => l[1]))]
+    )
+    .padByMeters(SLIDE_DEFAULTS.maxSearchRadiusMeters);
+  return context
+    .history()
+    .intersects(extent)
+    .filter(
+      (entity) =>
+        entity.type === 'way' &&
+        entity.id !== wayID &&
+        entity.tags.highway &&
+        (!entity.tags.tunnel || entity.tags.tunnel === 'no')
+    )
+    .map((way) =>
+      way.nodes.flatMap((id) => (graph.hasEntity(id) ? [graph.entity(id).loc] : []))
+    );
+}
+
+// The graph with the section of `wayID` between nodes `a` and `b` replaced by
+// a slid one: only its two ends stay, the points between are slid anew. Throws
+// SLIDE_NO_SIGNAL when there is no heatmap trail; null when Slide cannot
+// select that section.
+async function slideSection(context, graph, wayID, a, b, { source, signal, heat }) {
+  const selection = getSlideSelection(graph, [a, b]);
+  if (!selection || selection.way.id !== wayID) return null;
+  const last = selection.nodes.length - 1;
+  // The two ends in the way's order, as Slide expects them.
+  const locations = [selection.nodes[0].loc, selection.nodes[last].loc];
+  heat ||= await heatRaster(locations, source, signal);
+  const result = await slideLineTwice(locations, heat, {
+    fixedIndices: [0, 1],
+    otherWays: otherWays(context, graph, locations, wayID),
+    endsAsJunctions: true,
+    signal,
+  });
+  // Its second end is the selection's last node; the old points between go.
+  const records = result.map((p) => (p.nodeIndex === 1 ? { ...p, nodeIndex: last } : p));
+  return createSlideAction(
+    graph,
+    selection,
+    records,
+    (attrs) => new window.iD.osmNode(attrs)
+  )(graph);
+}
+
+// Where a section slid again after a drag ends: a click point, an end of the
+// line, a tagged node or a junction.
+function isAnchor(graph, way, id) {
+  const node = graph.entity(id);
+  return (
+    clickPoints.has(id) ||
+    id === way.first() ||
+    id === way.last() ||
+    Object.keys(node.tags).length > 0 ||
+    graph.parentWays(node).length > 1
+  );
+}
+
+// After iD's drag of `nodeID` (its edit is the last one): on each new line
+// through it, slide the sections from the previous to the next anchor again,
+// with the dragged point fixed, in the same undo step. Lines already on the
+// map are left alone: they change only with Shift+S.
+export async function reslideAfterDrag(context, nodeID, { source, notify }) {
+  const graph = context.graph();
+  const node = graph.hasEntity(nodeID);
+  if (!node) return;
+  const ways = graph
+    .parentWays(node)
+    .filter((way) => way.isNew() && way.geometry(graph) === 'line' && !way.isClosed());
+  if (!ways.length) return;
+  clickPoints.add(nodeID);
+  const signal = new AbortController().signal;
+  let next = graph;
+  try {
+    for (const way of ways) {
+      const k = way.nodes.indexOf(nodeID);
+      let before = k - 1;
+      while (before > 0 && !isAnchor(graph, way, way.nodes[before])) before--;
+      let after = k + 1;
+      while (after < way.nodes.length - 1 && !isAnchor(graph, way, way.nodes[after]))
+        after++;
+      for (const other of [way.nodes[before], way.nodes[after]]) {
+        if (!other) continue;
+        try {
+          next =
+            (await slideSection(context, next, way.id, other, nodeID, {
+              source,
+              signal,
+            })) || next;
+        } catch (error) {
+          if (error.code !== 'SLIDE_NO_SIGNAL') throw error;
+        }
+      }
+    }
+  } catch (error) {
+    console.warn('[StravaHeatmapExt] Slide after a drag:', error);
+    return notify(error.message || 'Could not slide the line again.');
+  }
+  // Into the drag's own edit, if nothing changed meanwhile.
+  if (next === graph || context.graph() !== graph) return;
+  context.replace(function actionSlideAfterDrag() {
+    return next;
+  }, context.history().undoAnnotation());
+}
+
 // Replaces iD's draw-line mode for `wayID`, which iD has already started:
 // `isNew` (iD just created it with its first node) or continued at its first
 // node (`prefix`) or last. `source`: the heatmap overlay to follow.
@@ -35,6 +156,7 @@ export function modeSlideDraw(context, { wayID, isNew, prefix, source, notify })
   mode.stravaSlide = true;
   const startGraph = context.graph();
   const controller = new AbortController();
+  const signal = controller.signal;
   let active = false;
   // Clicks wait here while the previous one is still loading tiles or sliding.
   const queue = [];
@@ -74,38 +196,6 @@ export function modeSlideDraw(context, { wayID, isNew, prefix, source, notify })
     }
   }
 
-  // Heat raster around these points.
-  async function raster(locations) {
-    const loaded = await loadSlideTiles(locations, source, controller.signal);
-    return createHeatmapRaster(loaded.tiles, loaded.zoom, loaded.bounds);
-  }
-
-  // Other mapped roads and paths near the section: their heat is theirs.
-  function otherWays(graph, locations) {
-    const extent = iD
-      .geoExtent(
-        [
-          Math.min(...locations.map((l) => l[0])),
-          Math.min(...locations.map((l) => l[1])),
-        ],
-        [Math.max(...locations.map((l) => l[0])), Math.max(...locations.map((l) => l[1]))]
-      )
-      .padByMeters(SLIDE_DEFAULTS.maxSearchRadiusMeters);
-    return context
-      .history()
-      .intersects(extent)
-      .filter(
-        (entity) =>
-          entity.type === 'way' &&
-          entity.id !== wayID &&
-          entity.tags.highway &&
-          (!entity.tags.tunnel || entity.tags.tunnel === 'no')
-      )
-      .map((way) =>
-        way.nodes.flatMap((id) => (graph.hasEntity(id) ? [graph.entity(id).loc] : []))
-      );
-  }
-
   // The end being drawn from.
   const end = (way) => (prefix ? way.first() : way.last());
 
@@ -116,7 +206,7 @@ export function modeSlideDraw(context, { wayID, isNew, prefix, source, notify })
     const graph = context.graph();
     const node = graph.entity(end(graph.entity(wayID)));
     if (Object.keys(node.tags).length || graph.parentWays(node).length !== 1) return;
-    firstLoc = snapToHeat(node.loc, await raster([node.loc]));
+    firstLoc = snapToHeat(node.loc, await heatRaster([node.loc], source, signal));
     if (!firstLoc) notify('No heatmap here: point placed as clicked.');
   }
 
@@ -131,7 +221,7 @@ export function modeSlideDraw(context, { wayID, isNew, prefix, source, notify })
     let heat;
     let noHeat = false;
     if (!click.node && !click.edge) {
-      heat = await raster([previous.loc, loc]);
+      heat = await heatRaster([previous.loc, loc], source, signal);
       const snapped = snapToHeat(loc, heat);
       if (snapped) loc = snapped;
       else {
@@ -155,27 +245,18 @@ export function modeSlideDraw(context, { wayID, isNew, prefix, source, notify })
     const closing = way.nodes.includes(node.id);
     actions.push(iD.actionAddVertex(wayID, node.id, prefix ? 0 : undefined));
     const after = actions.reduce((g, action) => action(g), graph);
+    clickPoints.add(previous.id).add(node.id);
 
     // Slide the section from the previous click, in the same undo step.
     let final = after;
-    const selection = !closing && getSlideSelection(after, [previous.id, node.id]);
-    if (selection) {
-      // The two points in the way's order, as Slide expects them.
-      const locations = selection.nodes.map((n) => n.loc);
+    if (!closing) {
       try {
-        heat ||= await raster(locations);
-        const result = await slideLineTwice(locations, heat, {
-          fixedIndices: [0, 1],
-          otherWays: otherWays(graph, locations),
-          endsAsJunctions: true,
-          signal: controller.signal,
-        });
-        final = createSlideAction(
-          after,
-          selection,
-          result,
-          (attrs) => new iD.osmNode(attrs)
-        )(after);
+        final =
+          (await slideSection(context, after, wayID, previous.id, node.id, {
+            source,
+            signal,
+            heat,
+          })) || after;
       } catch (error) {
         if (error.name === 'AbortError') throw error;
         if (error.code !== 'SLIDE_NO_SIGNAL')

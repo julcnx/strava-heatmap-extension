@@ -11,6 +11,11 @@
 //                                            scripts/slide-lab-snapshots.json
 //   npm run slide-lab:accept [-- ids]      → record the current results there
 //
+//   npm run slide-lab -- --clicks [ids]    → Slide drawing mode (#55): rough clicks
+//                                            on each lab way (or the given ones),
+//                                            routed along the heat, rendered to
+//                                            .slide-lab/clicks/<id>.png
+//
 // Options: --activity=run (default all), --dump (print points in PNG pixels),
 // --move-ends (let fixed nodes move, see slide()), --once (one Slide pass,
 // for debugging).
@@ -40,6 +45,8 @@ import {
   SLIDE_DEFAULTS,
   slideLine,
   slideLineTwice,
+  slidePaths,
+  unproject,
 } from '../src/clients/www.openstreetmap.org/slide/algorithm.js';
 import {
   cleanSlideResult,
@@ -219,11 +226,9 @@ async function loadGraph(wayId) {
 
 // --- Slide pipeline (mirrors index.js) -----------------------------------------
 
-// The line's first and last points stay fixed, like in index.js. `moveEnds`:
-// fixed nodes may move to the middle of the band (see movableFixedIndices),
-// as in iD; off, they stay, as in 0.15.
-export async function slide(wayId, activity, { moveEnds = false, once = false } = {}) {
-  const started = Date.now();
+// The way, its graph, the other highways nearby and the heat raster, loaded
+// like index.js does.
+async function prepare(wayId, activity) {
   const graph = await loadGraph(wayId);
   const selection = getSlideSelection(graph, [`w${wayId}`]);
   if (!selection) throw new Error('Slide does not support this way (area, repeated node…).');
@@ -277,6 +282,15 @@ export async function slide(wayId, activity, { moveEnds = false, once = false } 
     if (tiles.length) throw new MissingTiles(wanted.length ? wanted : tiles);
   }
   const raster = createHeatmapRaster(loaded.tiles, loaded.zoom, loaded.bounds);
+  return { graph, selection, locations, others, raster, signal };
+}
+
+// The line's first and last points stay fixed, like in index.js. `moveEnds`:
+// fixed nodes may move to the middle of the band (see movableFixedIndices),
+// as in iD; off, they stay, as in 0.15.
+export async function slide(wayId, activity, { moveEnds = false, once = false } = {}) {
+  const started = Date.now();
+  const { graph, selection, locations, others, raster, signal } = await prepare(wayId, activity);
   const last = selection.nodes.length - 1;
   const fixed = [...new Set([0, last, ...fixedIndices(graph, selection)])];
   const result = await (once ? slideLine : slideLineTwice)(locations, raster, {
@@ -530,6 +544,10 @@ export function renderView(run, bbox, width, height) {
   }
   line(run.result.map((p) => p.loc), [125, 255, 58], 1.5);
   for (const p of run.result) dot(...toPx(p.loc), 5, [125, 255, 58], 1.5);
+  // Drawing mode: routed sections, and the ones that failed as red dashes.
+  for (const section of run.routed || [])
+    line(section.locs, section.error ? [255, 40, 40] : [125, 255, 58], 1.5, section.error ? 5 : 0);
+  for (const loc of run.clicks || []) dot(...toPx(loc), 9, [255, 255, 255], 2.5);
   for (const i of run.fixed) dot(...toPx(run.original[i]), 9, [255, 255, 255], 2.5);
   for (const { from, to } of run.movedJunctions) {
     line([from, to], [255, 220, 0], 1.5);
@@ -711,6 +729,66 @@ async function compared(wayId, activity, options, ref) {
   }
 }
 
+// --- Drawing mode (#55): clicks routed along the heat ------------------------------
+
+// A mapper's rough clicks: the drawn vertex nearest every CLICK_SPACING_METERS
+// along the way, and its two ends.
+const CLICK_SPACING_METERS = 150;
+
+const groundMeters = (a, b) =>
+  Math.hypot(
+    (b[0] - a[0]) * 111320 * Math.cos((a[1] * Math.PI) / 180),
+    (b[1] - a[1]) * 110540
+  );
+
+// Each click is routed from the end of the previous section with slidePaths(),
+// as the drawing mode would. Nothing else runs yet: no band centre, no smoothing.
+export async function routeClicks(wayId, activity) {
+  const { locations, others, raster, signal } = await prepare(wayId, activity);
+  const clicks = [locations[0]];
+  let along = 0;
+  for (let i = 1; i < locations.length - 1; i++) {
+    along += groundMeters(locations[i - 1], locations[i]);
+    if (along >= clicks.length * CLICK_SPACING_METERS) clicks.push(locations[i]);
+  }
+  clicks.push(locations.at(-1));
+  along += groundMeters(locations.at(-2), locations.at(-1));
+  const routed = [];
+  let from = clicks[0];
+  for (const click of clicks.slice(1)) {
+    try {
+      const [path] = await slidePaths(from, [click], raster, { signal });
+      const locs = path.points.map((point) => unproject(point, raster.zoom));
+      routed.push({ locs });
+      from = locs.at(-1);
+    } catch (error) {
+      routed.push({ locs: [from, click], error: error.message });
+      from = click;
+    }
+  }
+  const route = routed.flatMap((section, i) => (i ? section.locs.slice(1) : section.locs));
+  return {
+    wayId,
+    raster,
+    others,
+    original: locations,
+    clicks,
+    routed,
+    result: [],
+    fixed: [],
+    movedJunctions: [],
+    stats: {
+      length: Math.round(along),
+      clicks: clicks.length,
+      failed: routed.filter((section) => section.error).length,
+      // How far the route strays from the drawn line: a jump to another band
+      // or a cut switchback shows up here.
+      furthestFromDrawn: +furthest(route, locations).d.toFixed(1),
+      points: route.length,
+    },
+  };
+}
+
 // --- CLI and web page ------------------------------------------------------------
 
 const args = process.argv.slice(2);
@@ -722,6 +800,27 @@ const main = import.meta.url === pathToFileURL(process.argv[1]).href;
 
 if (!main) {
   // Nothing to run.
+} else if (args.includes('--clicks')) {
+  const outDir = path.join(DIR, 'clicks');
+  fs.mkdirSync(outDir, { recursive: true });
+  for (const { id, name } of wayIds.length ? wayIds.map((id) => ({ id })) : labWays()) {
+    const label = `${id}${name ? ` (${name})` : ''}`;
+    try {
+      const run = await routeClicks(id, activity);
+      const all = [...run.original, ...run.routed.flatMap((section) => section.locs)];
+      const lons = all.map((l) => l[0]),
+        lats = all.map((l) => l[1]);
+      const pad = 0.0002;
+      const bbox = [Math.min(...lons) - pad, Math.min(...lats) - pad, Math.max(...lons) + pad, Math.max(...lats) + pad];
+      const height = Math.round((1200 * (bbox[3] - bbox[1])) / ((bbox[2] - bbox[0]) * Math.cos((lats[0] * Math.PI) / 180)));
+      const file = path.join(outDir, `${id}.png`);
+      fs.writeFileSync(file, renderView(run, bbox, 1200, Math.max(64, Math.min(1400, height))));
+      const errors = [...new Set(run.routed.filter((s) => s.error).map((s) => s.error))];
+      console.log(`${label}: ${JSON.stringify(run.stats)}${errors.length ? `\n         ${errors.join('\n         ')}` : ''}`);
+    } catch (error) {
+      console.log(`ERROR    ${label}: ${error.tiles ? 'heatmap tiles missing, open it in the lab page once' : error.message}`);
+    }
+  }
 } else if (args.includes('--check') || args.includes('--accept')) {
   await snapshots(wayIds, args.includes('--accept'));
 } else if (wayIds.length) {

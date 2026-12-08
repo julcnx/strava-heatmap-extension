@@ -31,7 +31,7 @@ Release (see CLAUDE.md):
 
 ## Next versions
 
-Next: 0.17.0, with #54 then #55. Start branch `v0.17.0` with the version bump and CHANGELOG entry (CLAUDE.md).
+Next: 0.17.0, with #54 then #55. Branch `v0.17.0` started 2026-12-08 (version bump and CHANGELOG entry done).
 
 1. [ ] More palettes (#54): Rainbow, and light or dark ramps picked automatically from the background
    - [ ] Render the `_light` ramps next to the `_dark` ones on light maps and on imagery, faint tracks included. If they lose faint tracks, add only Rainbow (`weekly_rainbow`)

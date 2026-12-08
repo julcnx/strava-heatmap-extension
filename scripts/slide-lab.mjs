@@ -45,8 +45,8 @@ import {
   SLIDE_DEFAULTS,
   slideLine,
   slideLineTwice,
-  metersPerPixel,
   slidePaths,
+  snapToHeat,
   unproject,
 } from '../src/clients/www.openstreetmap.org/slide/algorithm.js';
 import {
@@ -742,40 +742,6 @@ const groundMeters = (a, b) =>
     (b[1] - a[1]) * 110540
   );
 
-// Where a click lands: the nearest heat within CLICK_SNAP_METERS, then up the
-// heat to the middle of its band. The click itself when there is no heat.
-const CLICK_SNAP_METERS = 20;
-const CLICK_HEAT = 0.12;
-export function snapClick(loc, raster) {
-  const scale = metersPerPixel(loc[1], raster.zoom);
-  const [px, py] = project(loc, raster.zoom).map(Math.round);
-  const heat = (x, y) => {
-    const i = (y - raster.y) * raster.width + (x - raster.x);
-    return x >= raster.x && y >= raster.y && x < raster.x + raster.width && y < raster.y + raster.height && raster.coverage[i]
-      ? raster.density[i]
-      : 0;
-  };
-  const r = Math.ceil(CLICK_SNAP_METERS / scale);
-  let best = null;
-  for (let dy = -r; dy <= r; dy++)
-    for (let dx = -r; dx <= r; dx++) {
-      const d = Math.hypot(dx, dy);
-      if (d <= r && heat(px + dx, py + dy) >= CLICK_HEAT && (!best || d < best.d)) best = { x: px + dx, y: py + dy, d };
-    }
-  if (!best) return null;
-  // Climb to the band's middle, one pixel at a time.
-  let { x, y } = best;
-  for (let step = 0; step < r; step++) {
-    let next = null;
-    for (let dy = -1; dy <= 1; dy++)
-      for (let dx = -1; dx <= 1; dx++)
-        if (heat(x + dx, y + dy) > (next ? next.h : heat(x, y))) next = { x: x + dx, y: y + dy, h: heat(x + dx, y + dy) };
-    if (!next) break;
-    ({ x, y } = next);
-  }
-  return unproject([x + 0.5, y + 0.5], raster.zoom);
-}
-
 // The user's idea: snap each click to the middle of the nearest heat, then
 // Slide the straight line through the snapped clicks as usual (all clicks
 // fixed, so the line keeps going through them).
@@ -787,7 +753,7 @@ export async function slideClicks(clicks, raster, others, signal, route = false)
   // A click on another way's vertex is iD snapping to it: it stays there.
   const onOtherWay = (loc) =>
     others.some((other) => other.locs.some((o) => o[0] === loc[0] && o[1] === loc[1]));
-  const snapped = clicks.map((loc) => (onOtherWay(loc) ? loc : snapClick(loc, raster) || loc));
+  const snapped = clicks.map((loc) => (onOtherWay(loc) ? loc : snapToHeat(loc, raster) || loc));
   let line = snapped,
     fixed = snapped.map((_, i) => i);
   if (route) {

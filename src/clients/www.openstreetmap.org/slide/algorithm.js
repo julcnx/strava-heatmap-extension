@@ -958,6 +958,46 @@ async function trace(raster, start, end, originalStart, originalEnd, radius, opt
   return points;
 }
 
+// Slide drawing mode (#55): where a click lands. The nearest heat within
+// CLICK_SNAP_METERS, then up the heat to the middle of its band, one pixel at a
+// time. null when there is no heat that close.
+const CLICK_SNAP_METERS = 20;
+const CLICK_HEAT = 0.12;
+export function snapToHeat(loc, raster) {
+  const scale = metersPerPixel(loc[1], raster.zoom);
+  const [px, py] = project(loc, raster.zoom).map(Math.round);
+  const heat = (x, y) => {
+    const i = (y - raster.y) * raster.width + (x - raster.x);
+    return x >= raster.x &&
+      y >= raster.y &&
+      x < raster.x + raster.width &&
+      y < raster.y + raster.height &&
+      raster.coverage[i]
+      ? raster.density[i]
+      : 0;
+  };
+  const r = Math.ceil(CLICK_SNAP_METERS / scale);
+  let best = null;
+  for (let dy = -r; dy <= r; dy++)
+    for (let dx = -r; dx <= r; dx++) {
+      const d = Math.hypot(dx, dy);
+      if (d <= r && heat(px + dx, py + dy) >= CLICK_HEAT && (!best || d < best.d))
+        best = { x: px + dx, y: py + dy, d };
+    }
+  if (!best) return null;
+  let { x, y } = best;
+  for (let step = 0; step < r; step++) {
+    let next = null;
+    for (let dy = -1; dy <= 1; dy++)
+      for (let dx = -1; dx <= 1; dx++)
+        if (heat(x + dx, y + dy) > (next ? next.h : heat(x, y)))
+          next = { x: x + dx, y: y + dy, h: heat(x + dx, y + dy) };
+    if (!next) break;
+    ({ x, y } = next);
+  }
+  return unproject([x + 0.5, y + 0.5], raster.zoom);
+}
+
 // By @tjasz, from the CalTopo fork (snap-network.js), for Slide drawing mode (#55).
 // With no drawn line to constrain a corridor, all targets can share one
 // shortest-path tree on Slide's tracking surface and trapezoidal heat costs.

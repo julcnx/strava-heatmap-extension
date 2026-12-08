@@ -4,6 +4,8 @@
 
 ### `0.17.0` (2026-12-08)
 
+- [iD] Shift + D draws a new line along the Strava heatmap: each click lands on the middle of the nearest trail, and the line from the previous click follows it. One undo step per click; a click with no heatmap nearby is placed as clicked (#55)
+
 ### `0.16.1` (2026-12-04)
 
 - Settings: clicking the Color button again closes the color list instead of reopening it. By @tjasz (#56, #57)

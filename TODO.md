@@ -46,6 +46,7 @@ Next: 0.17.0, with #55 (#54 closed). Branch `v0.17.0` started 2026-12-08 (versio
    - [ ] Run Slide's band-centre and smoothing passes on each routed section
    - [ ] Clicks: on an existing node or way, keep iD's snapping. On empty ground, move to the nearest heat within a limit, so a click off the trail doesn't block the route
    - [ ] iD prototype, built from `window.iD` (`modeDrawLine`, `behaviorDraw`, actions), all available through `id.js`. Routed points go before iD's temporary drawing node; closing and finishing the line must keep working
+     - 2026-12-08: first version in `slide/draw.js`, Shift + D (own mode on `behaviorDraw`, each click one precomputed graph, clicks queued while one slides). Not tried in iD yet. Missing: a preview line following the pointer, self-intersection checks, a choice between several enabled heatmaps (the first is followed). Store descriptions and README not updated until it works
    - [ ] Tiles take time: one undo step per click, routed points included. Queue clicks made before the route is ready, or show a dashed preview until it is
    - [ ] New lines only: existing ways change only with Shift + S
 4. [ ] Slide: when a line is too long, slide the part in view, up to the 16 tiles, and say so

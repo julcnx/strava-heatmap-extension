@@ -24,6 +24,7 @@ import {
   movableFixedIndices,
   selectionUnchanged,
 } from './action.js';
+import { modeSlideDraw } from './draw.js';
 import { loadSlideTiles, slideTileURL } from './tiles.js';
 
 // iD expects menu labels to be functions that append text to a d3 selection;
@@ -213,6 +214,7 @@ export async function setupSlide(
   await installIcon();
   let busy = false;
   const shortcut = window.iD.uiCmd('⇧S');
+  const drawShortcut = window.iD.uiCmd('⇧D');
 
   // Create the iD operation ("Slide") for the given selected IDs. iD asks
   // available()/disabled() whenever the context menu opens or a shortcut is
@@ -501,6 +503,51 @@ export async function setupSlide(
     return operation();
   }
 
+  // Shift+D: draw a new line along the heatmap (draw.js), from browse or
+  // select mode, with the same preconditions as Slide.
+  async function drawKeypress(event) {
+    if (event.defaultPrevented || event.repeat || event.isComposing || busy) return;
+    const target = event.target;
+    if (
+      target instanceof Element &&
+      (target.isContentEditable ||
+        target.closest('input, textarea, select, [role="textbox"]'))
+    )
+      return;
+    const mode = context.mode();
+    if (
+      !['browse', 'select'].includes(mode?.id) ||
+      !context.editable() ||
+      context.inIntro()
+    )
+      return;
+    event.preventDefault();
+    const refuse = (message) =>
+      context
+        .ui()
+        .flash.duration(4000)
+        .iconName('#iD-operation-slide')
+        .iconClass('operation disabled strava-slide-error')
+        .label(label(message))();
+    if (!isAuthenticated()) return refuse('Log into Strava using the extension first.');
+    const sources = heatmapSources();
+    if (!sources.length) return refuse('Enable a Strava heatmap overlay first.');
+    if (sources[0].offset?.().some((value) => value !== 0))
+      return refuse('Reset the heatmap imagery offset before drawing along it.');
+    if (!(await ensureNotice())) return;
+    const notify = (message) =>
+      context
+        .ui()
+        .flash.duration(3000)
+        .iconName('#iD-operation-slide')
+        .iconClass('operation')
+        .label(label(message))();
+    context.enter(modeSlideDraw(context, sources[0], notify));
+    notify(
+      'Drawing along the Strava heatmap: click along the trail, Enter or Esc to finish.'
+    );
+  }
+
   // iD closes over its bundled operation registry. Extending window.iD alone
   // does not register a new operation. Wrap each select mode's public accessor
   // instead, so the native edit menu positions, renders and invokes Slide.
@@ -513,6 +560,7 @@ export async function setupSlide(
     // browse mode, so rebind on EVERY mode entry, including an already-wrapped
     // select mode, rather than only on first selection.
     context.keybinding().off(shortcut).on(shortcut, keypress);
+    context.keybinding().off(drawShortcut).on(drawShortcut, drawKeypress);
     const mode = context.mode();
     if (mode?.id !== 'select' || !mode.operations || wrapped.has(mode)) return;
     const original = mode.operations;

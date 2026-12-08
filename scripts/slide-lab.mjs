@@ -45,6 +45,7 @@ import {
   SLIDE_DEFAULTS,
   slideLine,
   slideLineTwice,
+  metersPerPixel,
   slidePaths,
   unproject,
 } from '../src/clients/www.openstreetmap.org/slide/algorithm.js';
@@ -741,9 +742,82 @@ const groundMeters = (a, b) =>
     (b[1] - a[1]) * 110540
   );
 
+// Where a click lands: the nearest heat within CLICK_SNAP_METERS, then up the
+// heat to the middle of its band. The click itself when there is no heat.
+const CLICK_SNAP_METERS = 20;
+const CLICK_HEAT = 0.12;
+function snapClick(loc, raster) {
+  const scale = metersPerPixel(loc[1], raster.zoom);
+  const [px, py] = project(loc, raster.zoom).map(Math.round);
+  const heat = (x, y) => {
+    const i = (y - raster.y) * raster.width + (x - raster.x);
+    return x >= raster.x && y >= raster.y && x < raster.x + raster.width && y < raster.y + raster.height && raster.coverage[i]
+      ? raster.density[i]
+      : 0;
+  };
+  const r = Math.ceil(CLICK_SNAP_METERS / scale);
+  let best = null;
+  for (let dy = -r; dy <= r; dy++)
+    for (let dx = -r; dx <= r; dx++) {
+      const d = Math.hypot(dx, dy);
+      if (d <= r && heat(px + dx, py + dy) >= CLICK_HEAT && (!best || d < best.d)) best = { x: px + dx, y: py + dy, d };
+    }
+  if (!best) return null;
+  // Climb to the band's middle, one pixel at a time.
+  let { x, y } = best;
+  for (let step = 0; step < r; step++) {
+    let next = null;
+    for (let dy = -1; dy <= 1; dy++)
+      for (let dx = -1; dx <= 1; dx++)
+        if (heat(x + dx, y + dy) > (next ? next.h : heat(x, y))) next = { x: x + dx, y: y + dy, h: heat(x + dx, y + dy) };
+    if (!next) break;
+    ({ x, y } = next);
+  }
+  return unproject([x + 0.5, y + 0.5], raster.zoom);
+}
+
+// The user's idea: snap each click to the middle of the nearest heat, then
+// Slide the straight line through the snapped clicks as usual (all clicks
+// fixed, so the line keeps going through them).
+// `route`: first route between the snapped clicks with slidePaths(), keeping a
+// vertex every ROUTE_VERTEX_METERS, so Slide's corridor follows the trail's
+// bends between clicks instead of their straight chord.
+const ROUTE_VERTEX_METERS = 15;
+async function slideClicks(clicks, raster, others, signal, route = false) {
+  const snapped = clicks.map((loc) => snapClick(loc, raster) || loc);
+  let line = snapped,
+    fixed = snapped.map((_, i) => i);
+  if (route) {
+    line = [snapped[0]];
+    fixed = [0];
+    for (const click of snapped.slice(1)) {
+      try {
+        const [path] = await slidePaths(line.at(-1), [click], raster, { signal });
+        let last = line.at(-1);
+        for (const point of path.points.slice(1, -1)) {
+          const loc = unproject(point, raster.zoom);
+          if (groundMeters(last, loc) >= ROUTE_VERTEX_METERS && groundMeters(loc, click) >= ROUTE_VERTEX_METERS / 2)
+            line.push((last = loc));
+        }
+      } catch {
+        // No route: Slide gets the straight segment, as without routing.
+      }
+      fixed.push(line.length);
+      line.push(click);
+    }
+  }
+  const result = await slideLineTwice(line, raster, {
+    fixedIndices: fixed,
+    otherWays: others.map((other) => other.locs),
+    signal,
+  });
+  return { snapped, locs: result.map((p) => p.loc), skipped: result.skipped || 0 };
+}
+
 // Each click is routed from the end of the previous section with slidePaths(),
 // as the drawing mode would. Nothing else runs yet: no band centre, no smoothing.
-export async function routeClicks(wayId, activity) {
+// `mode: 'slide'` instead snaps the clicks and slides through them (slideClicks).
+export async function routeClicks(wayId, activity, mode = 'route') {
   const { locations, others, raster, signal } = await prepare(wayId, activity);
   const clicks = [locations[0]];
   let along = 0;
@@ -753,6 +827,28 @@ export async function routeClicks(wayId, activity) {
   }
   clicks.push(locations.at(-1));
   along += groundMeters(locations.at(-2), locations.at(-1));
+  if (mode === 'slide' || mode === 'both') {
+    const slid = await slideClicks(clicks, raster, others, signal, mode === 'both');
+    return {
+      wayId,
+      raster,
+      others,
+      original: locations,
+      clicks: slid.snapped,
+      routed: [],
+      result: slid.locs.map((loc) => ({ loc })),
+      fixed: [],
+      movedJunctions: [],
+      stats: {
+        length: Math.round(along),
+        clicks: clicks.length,
+        unsnapped: slid.snapped.filter((loc, i) => loc === clicks[i]).length,
+        leftAsDrawn: slid.skipped,
+        furthestFromDrawn: +furthest(slid.locs, locations).d.toFixed(1),
+        points: slid.locs.length,
+      },
+    };
+  }
   const routed = [];
   let from = clicks[0];
   for (const click of clicks.slice(1)) {
@@ -800,14 +896,16 @@ const main = import.meta.url === pathToFileURL(process.argv[1]).href;
 
 if (!main) {
   // Nothing to run.
-} else if (args.includes('--clicks')) {
-  const outDir = path.join(DIR, 'clicks');
+} else if (args.some((a) => a.startsWith('--clicks'))) {
+  // --clicks=slide: the snap-then-Slide variant; --clicks=both: snap, route, then Slide.
+  const mode = args.find((a) => a.startsWith('--clicks')).split('=')[1] || 'route';
+  const outDir = path.join(DIR, mode === 'route' ? 'clicks' : `clicks-${mode}`);
   fs.mkdirSync(outDir, { recursive: true });
   for (const { id, name } of wayIds.length ? wayIds.map((id) => ({ id })) : labWays()) {
     const label = `${id}${name ? ` (${name})` : ''}`;
     try {
-      const run = await routeClicks(id, activity);
-      const all = [...run.original, ...run.routed.flatMap((section) => section.locs)];
+      const run = await routeClicks(id, activity, mode);
+      const all = [...run.original, ...run.routed.flatMap((section) => section.locs), ...run.result.map((p) => p.loc)];
       const lons = all.map((l) => l[0]),
         lats = all.map((l) => l[1]);
       const pad = 0.0002;

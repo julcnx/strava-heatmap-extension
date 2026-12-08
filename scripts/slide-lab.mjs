@@ -229,7 +229,7 @@ async function loadGraph(wayId) {
 
 // The way, its graph, the other highways nearby and the heat raster, loaded
 // like index.js does.
-async function prepare(wayId, activity) {
+export async function prepare(wayId, activity) {
   const graph = await loadGraph(wayId);
   const selection = getSlideSelection(graph, [`w${wayId}`]);
   if (!selection) throw new Error('Slide does not support this way (area, repeated node…).');
@@ -746,7 +746,7 @@ const groundMeters = (a, b) =>
 // heat to the middle of its band. The click itself when there is no heat.
 const CLICK_SNAP_METERS = 20;
 const CLICK_HEAT = 0.12;
-function snapClick(loc, raster) {
+export function snapClick(loc, raster) {
   const scale = metersPerPixel(loc[1], raster.zoom);
   const [px, py] = project(loc, raster.zoom).map(Math.round);
   const heat = (x, y) => {
@@ -783,8 +783,11 @@ function snapClick(loc, raster) {
 // vertex every ROUTE_VERTEX_METERS, so Slide's corridor follows the trail's
 // bends between clicks instead of their straight chord.
 const ROUTE_VERTEX_METERS = 15;
-async function slideClicks(clicks, raster, others, signal, route = false) {
-  const snapped = clicks.map((loc) => snapClick(loc, raster) || loc);
+export async function slideClicks(clicks, raster, others, signal, route = false) {
+  // A click on another way's vertex is iD snapping to it: it stays there.
+  const onOtherWay = (loc) =>
+    others.some((other) => other.locs.some((o) => o[0] === loc[0] && o[1] === loc[1]));
+  const snapped = clicks.map((loc) => (onOtherWay(loc) ? loc : snapClick(loc, raster) || loc));
   let line = snapped,
     fixed = snapped.map((_, i) => i);
   if (route) {
@@ -809,6 +812,7 @@ async function slideClicks(clicks, raster, others, signal, route = false) {
   const result = await slideLineTwice(line, raster, {
     fixedIndices: fixed,
     otherWays: others.map((other) => other.locs),
+    endsAsJunctions: true,
     signal,
   });
   return { snapped, locs: result.map((p) => p.loc), skipped: result.skipped || 0 };
@@ -844,7 +848,7 @@ export async function routeClicks(wayId, activity, mode = 'route') {
         if (error.code !== 'SLIDE_NO_SIGNAL') throw error;
         // No heat along this section: a straight segment, as iD draws it.
         straight++;
-        line.push(snapClick(clicks[k], raster) || clicks[k]);
+        line.push(whole.snapped[k]);
       }
       times.push(Date.now() - started);
     }

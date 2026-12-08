@@ -415,7 +415,10 @@ const FLANK_DROP = 0.97;
 const NEAR_METERS = 10;
 const FLANK_CORE = 0.85;
 const FLANK_DARK = 0.02;
-function maskOtherWays(raster, otherWays, locations, scale) {
+// `endsAsJunctions` (drawing mode): a way ending within NEAR_METERS of the
+// line counts as a junction too. The line is new, so a way it will meet has
+// no shared vertex with it yet, and hiding its heat there leaves a dark gap.
+function maskOtherWays(raster, otherWays, locations, scale, endsAsJunctions = false) {
   const { width, height } = raster;
   const inner = SLIDE_DEFAULTS.otherWayMeters / scale,
     outer = SLIDE_DEFAULTS.otherWayFadeMeters / scale,
@@ -450,6 +453,15 @@ function maskOtherWays(raster, otherWays, locations, scale) {
       otherWays.some((way) => way.some((o) => o[0] === loc[0] && o[1] === loc[1]))
     )
     .map((loc) => project(loc, raster.zoom));
+  if (endsAsJunctions) {
+    const line = locations.map((loc) => project(loc, raster.zoom));
+    for (const way of otherWays)
+      for (const end of [way[0], way[way.length - 1]]) {
+        const p = project(end, raster.zoom);
+        if (line.some((a, k) => k && distanceToSegment(p, line[k - 1], a) <= NEAR_METERS / scale))
+          junctions.push(p);
+      }
+  }
   const weight = new Float32Array(width * height).fill(1);
   // Pixels within NEAR_METERS of another way (1), or further out within
   // otherWayFlankMeters (2), junctions included: the heat there may be that
@@ -1156,8 +1168,9 @@ function simplifyKeep(points, tolerance, raster) {
 //               caller), signal (AbortSignal), yield (async hook so long loops
 //               can repaint), onProgress (0..1), otherWays (nearby mapped
 //               roads and paths as arrays of [lon, lat], whose heat is
-//               ignored), plus the metre-based knobs documented in
-//               SLIDE_DEFAULTS.
+//               ignored), endsAsJunctions (drawing mode: other ways ending
+//               near the line count as junctions, see maskOtherWays), plus the
+//               metre-based knobs documented in SLIDE_DEFAULTS.
 //
 // Returns ordered records { loc, nodeIndex }: nodeIndex identifies the
 // original vertex a point came from, or null for a point Slide created.
@@ -1222,7 +1235,7 @@ export async function slideLine(locations, raster, options = {}) {
   // 1) Discovery surface: locally contrast-normalised density, without the
   //    heat of other mapped roads and paths.
   const own = options.otherWays?.length
-    ? maskOtherWays(raster, options.otherWays, locations, scale)
+    ? maskOtherWays(raster, options.otherWays, locations, scale, options.endsAsJunctions)
     : raster;
   const tracking = await trackingSurface(own, scale, options);
   const originals = locations.map((loc) => project(loc, raster.zoom));

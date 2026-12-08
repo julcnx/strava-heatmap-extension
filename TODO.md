@@ -34,7 +34,7 @@ Release (see CLAUDE.md):
 Next: 0.17.0, with #55 (#54 closed). Branch `v0.17.0` started 2026-12-08 (version bump and CHANGELOG entry done).
 
 1. [x] More palettes (#54): closed 2026-12-08, not planned. Compared on OSM Carto and imagery: `_light` ramps lose faint tracks on light maps (except Purple and Contrast), and `weekly_rainbow` is nearly transparent below intensity 20 on global tiles. If light maps ever need it, try a manual `highcontrast_light` color
-2. [ ] `slide-lab:check` with junctions moving, as in iD (it keeps them pinned, so it missed the 450064350 kink). Do it before any other Slide change, so before item 3
+2. [x] `slide-lab:check` with junctions moving, as in iD: done 2026-12-08, it also records iD refusals (none). Snapshots re-accepted, 28 ways changed
 3. [ ] Slide drawing mode (#55): a separate mode with its own shortcut, where each click routes along the heat from the previous click. iD's normal drawing stays untouched
    - [ ] Lab first: a "clicks only" case (few rough clicks per lab way), routed between clicks with `slidePaths()` from tjasz's fork (one shortest-path search on Slide's tracking surface). Judge the lines before any iD work
    - [ ] Shortcuts: no corridor, so a route can jump to a brighter parallel band or cut a switchback. Limit the search to an area around the two clicks
@@ -54,4 +54,6 @@ Next: 0.17.0, with #55 (#54 closed). Branch `v0.17.0` started 2026-12-08 (versio
 - [ ] Slide: one Flattop Sunnyside tip (way 332538430) bulges towards the shoulder of the bend
 - [ ] Slide: Hunter Pass (way 1192973305) is slightly worse than in 0.15.4 beta.1
 - [ ] Slide lab: South Fork Valley (way 239468111) needs too many tiles, let the lab slide a section
+- [ ] Slide: way 450064350 makes a sharp V where its junction slides ~5 m up the fork, then a long straight chord
+- [ ] Slide: way 311504885's free end moves ~10 m and the line ends in a hook through faint heat (pinned, it went straight)
 - [ ] Login notification may not clear if Chrome stops the background worker (not reproduced)

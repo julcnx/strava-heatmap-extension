@@ -53,7 +53,7 @@ Next: 0.17.0, with #54 then #55. Start branch `v0.17.0` with the version bump an
 5. [ ] Tests for the popup, the icon menu and the overlay list
 6. [ ] Slide: rough new lines. Points off the trail block the sections on both sides; ignoring them works but draws wrong lines, so it needs a single-heat check, and only for lines not uploaded yet. The drawing mode (item 3) may replace it
 7. [ ] gpx.studio: send the palette swatches as icons, if gpxstudio/gpx.studio#411 is accepted (a PR was offered)
-8. [ ] Personal heatmap (#53). tjasz suggested Weekly layers too (Premium, no athlete id needed, but coarse for OSM); their two comments of 2026-12-02 are not answered yet
+8. [ ] Personal heatmap (#53). tjasz suggested Weekly layers too (Premium, no athlete id needed, but coarse for OSM); answered 2026-12-08: Weekly layers left out for now (coarse for OSM), Personal layers after 0.17.0
 
 ## Small things
 

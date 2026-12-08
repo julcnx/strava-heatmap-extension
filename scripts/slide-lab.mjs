@@ -827,6 +827,51 @@ export async function routeClicks(wayId, activity, mode = 'route') {
   }
   clicks.push(locations.at(-1));
   along += groundMeters(locations.at(-2), locations.at(-1));
+  if (mode === 'steps') {
+    // As in iD: each click slides only the section from the previous click.
+    const whole = await slideClicks(clicks, raster, others, signal);
+    const line = [whole.snapped[0]];
+    const times = [];
+    let skipped = 0,
+      straight = 0;
+    for (let k = 1; k < clicks.length; k++) {
+      const started = Date.now();
+      try {
+        const section = await slideClicks([line.at(-1), clicks[k]], raster, others, signal);
+        skipped += section.skipped;
+        line.push(...section.locs.slice(1));
+      } catch (error) {
+        if (error.code !== 'SLIDE_NO_SIGNAL') throw error;
+        // No heat along this section: a straight segment, as iD draws it.
+        straight++;
+        line.push(snapClick(clicks[k], raster) || clicks[k]);
+      }
+      times.push(Date.now() - started);
+    }
+    return {
+      wayId,
+      raster,
+      others,
+      original: locations,
+      clicks: whole.snapped,
+      routed: [],
+      result: line.map((loc) => ({ loc })),
+      previous: whole.locs,
+      fixed: [],
+      movedJunctions: [],
+      stats: {
+        clicks: clicks.length,
+        leftAsDrawn: skipped,
+        straight,
+        // Where sliding click by click differs from sliding the whole line.
+        furthestFromWhole: +furthest(line, whole.locs).d.toFixed(1),
+        points: line.length,
+        wholePoints: whole.locs.length,
+        msPerClick: Math.round(times.reduce((a, b) => a + b, 0) / times.length),
+        msMaxClick: Math.max(...times),
+      },
+    };
+  }
   if (mode === 'slide' || mode === 'both') {
     const slid = await slideClicks(clicks, raster, others, signal, mode === 'both');
     return {
@@ -897,7 +942,9 @@ const main = import.meta.url === pathToFileURL(process.argv[1]).href;
 if (!main) {
   // Nothing to run.
 } else if (args.some((a) => a.startsWith('--clicks'))) {
-  // --clicks=slide: the snap-then-Slide variant; --clicks=both: snap, route, then Slide.
+  // --clicks=slide: the snap-then-Slide variant; --clicks=both: snap, route, then
+  // Slide; --clicks=steps: snap-then-Slide click by click (lime), against the
+  // whole line at once (cyan).
   const mode = args.find((a) => a.startsWith('--clicks')).split('=')[1] || 'route';
   const outDir = path.join(DIR, mode === 'route' ? 'clicks' : `clicks-${mode}`);
   fs.mkdirSync(outDir, { recursive: true });

@@ -1,13 +1,15 @@
 /**
- * Slide drawing mode (#55), prototype: draw a new line along the Strava
- * heatmap. Each click lands on the middle of the nearest heat (snapToHeat),
+ * Slide drawing (#55), prototype: while "draw along the heatmap" is on (see
+ * index.js), iD's own line drawing, a new line or Continue, is taken over by
+ * this mode. Each click lands on the middle of the nearest heat (snapToHeat),
  * and the section from the previous click is slid along the heat, so every
  * click is one undo step with its section already fitted.
  *
  * Clicks on an existing node or way keep iD's snapping. A click with no heat
  * nearby is placed as clicked, with a straight section, like iD's normal
- * drawing. iD's own line drawing is untouched: this is a separate mode, built
- * from iD's public pieces (behaviorDraw for clicks and keys, actions, modes).
+ * drawing. Built from iD's public pieces (behaviorDraw for clicks and keys,
+ * actions, modes): iD's own draw mode cannot be extended, because it keeps a
+ * temporary edit that it drops when the line is finished.
  *
  * Not yet: a preview line following the pointer, self-intersection checks,
  * choosing between several enabled heatmaps (the first one is followed).
@@ -21,20 +23,24 @@ import {
 import { createSlideAction, getSlideSelection } from './action.js';
 import { loadSlideTiles } from './tiles.js';
 
-const START = 'Started a line along the Strava heatmap.';
-const CONTINUE = 'Continued a line along the Strava heatmap.';
+const ANNOTATION = 'Continued a line along the Strava heatmap.';
 
-// `source`: the heatmap overlay to follow. `notify(message)`: a short flash.
-export function modeSlideDraw(context, source, notify) {
+// Replaces iD's draw-line mode for `wayID`, which iD has already started:
+// `isNew` (iD just created it with its first node) or continued at its first
+// node (`prefix`) or last. `source`: the heatmap overlay to follow.
+// `notify(message)`: a short flash.
+export function modeSlideDraw(context, { wayID, isNew, prefix, source, notify }) {
   const iD = window.iD;
-  const mode = { id: 'draw-line', button: 'line' };
+  const mode = { id: 'draw-line', button: 'line', wayID, isContinuing: !isNew };
+  mode.stravaSlide = true;
   const startGraph = context.graph();
   const controller = new AbortController();
-  let wayID = null;
   let active = false;
   // Clicks wait here while the previous one is still loading tiles or sliding.
   const queue = [];
   let running = false;
+  // Where a new line's first point goes on the heat, applied with the next click.
+  let firstLoc = null;
 
   const behavior = iD
     .behaviorDraw(context)
@@ -53,7 +59,10 @@ export function modeSlideDraw(context, source, notify) {
   async function run() {
     running = true;
     try {
-      while (queue.length && active) await add(queue.shift());
+      while (queue.length && active) {
+        const click = queue.shift();
+        await (click.first ? snapFirst() : add(click));
+      }
     } catch (error) {
       queue.length = 0;
       if (error.name !== 'AbortError') {
@@ -97,18 +106,32 @@ export function modeSlideDraw(context, source, notify) {
       );
   }
 
+  // The end being drawn from.
+  const end = (way) => (prefix ? way.first() : way.last());
+
+  // A new line's first point, placed by iD where it was clicked, goes onto the
+  // heat too, with the next click (iD's edit that created it must stay as it
+  // is: cancelling returns to it). Not when it is on another feature.
+  async function snapFirst() {
+    const graph = context.graph();
+    const node = graph.entity(end(graph.entity(wayID)));
+    if (Object.keys(node.tags).length || graph.parentWays(node).length !== 1) return;
+    firstLoc = snapToHeat(node.loc, await raster([node.loc]));
+    if (!firstLoc) notify('No heatmap here: point placed as clicked.');
+  }
+
   async function add(click) {
     const graph = context.graph();
-    const way = wayID && graph.hasEntity(wayID);
-    if (wayID && !way) return exitTo(iD.modeBrowse(context));
-    // Clicking the last point again finishes the line, as in iD.
-    if (way && click.node?.id === way.last()) return finish();
-    const previous = way && graph.entity(way.last());
+    const way = graph.hasEntity(wayID);
+    if (!way) return exitTo(iD.modeBrowse(context));
+    // Clicking the point drawn from again finishes the line, as in iD.
+    if (click.node?.id === end(way)) return finish();
+    const previous = graph.entity(end(way));
     let loc = click.node?.loc || click.loc;
     let heat;
     let noHeat = false;
     if (!click.node && !click.edge) {
-      heat = await raster(previous ? [previous.loc, loc] : [loc]);
+      heat = await raster([previous.loc, loc]);
       const snapped = snapToHeat(loc, heat);
       if (snapped) loc = snapped;
       else {
@@ -120,34 +143,30 @@ export function modeSlideDraw(context, source, notify) {
 
     // The new vertex, as iD's own drawing adds it.
     const actions = [];
+    if (firstLoc) actions.push(iD.actionMoveNode(previous.id, firstLoc));
+    firstLoc = null;
     let node = click.node;
-    let newWay;
-    if (!way) {
-      newWay = new iD.osmWay({});
-      actions.push(iD.actionAddEntity(newWay));
-    }
-    const id = wayID || newWay.id;
     if (!node) {
       node = new iD.osmNode({ loc });
       actions.push(iD.actionAddEntity(node));
       if (click.edge) actions.push(iD.actionAddMidpoint({ loc, edge: click.edge }, node));
     }
-    actions.push(iD.actionAddVertex(id, node.id));
+    // Closing the line on itself: no section to slide (it would be the whole way).
+    const closing = way.nodes.includes(node.id);
+    actions.push(iD.actionAddVertex(wayID, node.id, prefix ? 0 : undefined));
     const after = actions.reduce((g, action) => action(g), graph);
-    if (!way) {
-      wayID = id;
-      return commit(graph, after, START);
-    }
 
     // Slide the section from the previous click, in the same undo step.
     let final = after;
-    const selection = getSlideSelection(after, [previous.id, node.id]);
+    const selection = !closing && getSlideSelection(after, [previous.id, node.id]);
     if (selection) {
+      // The two points in the way's order, as Slide expects them.
+      const locations = selection.nodes.map((n) => n.loc);
       try {
-        heat ||= await raster([previous.loc, loc]);
-        const result = await slideLineTwice([previous.loc, loc], heat, {
+        heat ||= await raster(locations);
+        const result = await slideLineTwice(locations, heat, {
           fixedIndices: [0, 1],
-          otherWays: otherWays(graph, [previous.loc, loc]),
+          otherWays: otherWays(graph, locations),
           endsAsJunctions: true,
           signal: controller.signal,
         });
@@ -164,16 +183,13 @@ export function modeSlideDraw(context, source, notify) {
         if (!noHeat) notify('No heatmap trail between these points: drawn straight.');
       }
     }
-    commit(graph, final, CONTINUE);
-  }
-
-  // One undo step per click. The graphs were computed from `graph`: apply them
-  // only if nothing changed meanwhile.
-  function commit(graph, next, annotation) {
+    // One undo step per click. Everything was computed from `graph`: apply it
+    // only if nothing changed meanwhile.
     if (!active || context.graph() !== graph) return;
     context.perform(function actionSlideDraw() {
-      return next;
-    }, annotation);
+      return final;
+    }, ANNOTATION);
+    if (closing) finish();
   }
 
   function exitTo(next) {
@@ -182,28 +198,34 @@ export function modeSlideDraw(context, source, notify) {
   }
 
   function finish() {
-    const way = wayID && context.hasEntity(wayID);
+    const way = context.hasEntity(wayID);
     if (!way || way.isDegenerate()) return cancel();
-    exitTo(iD.modeSelect(context, [wayID]).newFeature(true));
+    exitTo(iD.modeSelect(context, [wayID]).newFeature(isNew));
   }
 
+  // Back to before drawing: for a new line, also iD's edit that started it.
   function cancel() {
     active = false;
     context.pauseChangeDispatch();
     while (context.graph() !== startGraph) context.pop();
+    if (isNew) context.pop(1);
     context.resumeChangeDispatch();
     context.enter(iD.modeBrowse(context));
   }
 
-  // Undo past the first click: nothing is left to draw on.
+  // Undo past the first point removes a new line; undo past the first click of
+  // a continued line returns to it.
   function undone() {
-    if (wayID && !context.hasEntity(wayID)) exitTo(iD.modeBrowse(context));
+    if (!context.hasEntity(wayID)) exitTo(iD.modeBrowse(context));
+    else if (context.graph() === startGraph && !isNew)
+      exitTo(iD.modeSelect(context, [wayID]));
   }
 
   mode.enter = () => {
     active = true;
     context.install(behavior);
     context.history().on('undone.strava-slide-draw', undone);
+    if (isNew) enqueue({ first: true });
   };
 
   mode.exit = () => {
@@ -214,7 +236,7 @@ export function modeSlideDraw(context, source, notify) {
     context.history().on('undone.strava-slide-draw', null);
   };
 
-  mode.selectedIDs = () => (wayID ? [wayID] : []);
+  mode.selectedIDs = () => [wayID];
   mode.activeID = () => [];
 
   return mode;

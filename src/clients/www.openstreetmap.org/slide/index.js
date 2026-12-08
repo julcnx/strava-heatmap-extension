@@ -503,10 +503,23 @@ export async function setupSlide(
     return operation();
   }
 
-  // Shift+D: draw a new line along the heatmap (draw.js), from browse or
-  // select mode, with the same preconditions as Slide.
+  // "Draw along the heatmap" (draw.js): while on, iD's own line drawing, a new
+  // line or Continue, follows the heatmap. Shift+D turns it on and off, and the
+  // choice is remembered. The Line button shows it.
+  const DRAW_ALONG = 'strava-heatmap-draw-along';
+  const drawAlong = () => localStorage.getItem(DRAW_ALONG) === '1';
+  const showDrawAlong = () =>
+    context.container().classed('strava-draw-along', drawAlong());
+  const flash = (message, disabled = false) =>
+    context
+      .ui()
+      .flash.duration(disabled ? 4000 : 3000)
+      .iconName('#iD-operation-slide')
+      .iconClass(disabled ? 'operation disabled strava-slide-error' : 'operation')
+      .label(label(message))();
+
   async function drawKeypress(event) {
-    if (event.defaultPrevented || event.repeat || event.isComposing || busy) return;
+    if (event.defaultPrevented || event.repeat || event.isComposing) return;
     const target = event.target;
     if (
       target instanceof Element &&
@@ -514,39 +527,59 @@ export async function setupSlide(
         target.closest('input, textarea, select, [role="textbox"]'))
     )
       return;
-    const mode = context.mode();
-    if (
-      !['browse', 'select'].includes(mode?.id) ||
-      !context.editable() ||
-      context.inIntro()
-    )
-      return;
     event.preventDefault();
-    const refuse = (message) =>
-      context
-        .ui()
-        .flash.duration(4000)
-        .iconName('#iD-operation-slide')
-        .iconClass('operation disabled strava-slide-error')
-        .label(label(message))();
-    if (!isAuthenticated()) return refuse('Log into Strava using the extension first.');
-    const sources = heatmapSources();
-    if (!sources.length) return refuse('Enable a Strava heatmap overlay first.');
-    if (sources[0].offset?.().some((value) => value !== 0))
-      return refuse('Reset the heatmap imagery offset before drawing along it.');
-    if (!(await ensureNotice())) return;
-    const notify = (message) =>
-      context
-        .ui()
-        .flash.duration(3000)
-        .iconName('#iD-operation-slide')
-        .iconClass('operation')
-        .label(label(message))();
-    context.enter(modeSlideDraw(context, sources[0], notify));
-    notify(
-      'Drawing along the Strava heatmap: click along the trail, Enter or Esc to finish.'
+    if (drawAlong()) localStorage.removeItem(DRAW_ALONG);
+    else if (await ensureNotice()) localStorage.setItem(DRAW_ALONG, '1');
+    else return;
+    showDrawAlong();
+    flash(
+      drawAlong()
+        ? 'Drawing along the Strava heatmap: new lines and Continue follow the heatmap.'
+        : 'Drawing along the Strava heatmap is off.'
     );
   }
+
+  // Why lines cannot be drawn along the heatmap right now, or false.
+  function drawUnavailable() {
+    if (!isAuthenticated()) return 'Log into Strava using the extension first.';
+    const sources = heatmapSources();
+    if (!sources.length) return 'Enable a Strava heatmap overlay first.';
+    if (sources[0].offset?.().some((value) => value !== 0))
+      return 'Reset the heatmap imagery offset before drawing along it.';
+    return false;
+  }
+
+  // iD enters its draw-line mode after starting a new line or for Continue.
+  // While drawing along the heatmap, enter draw.js's mode for that line instead.
+  const enter = context.enter;
+  // iD re-enters its own draw mode after each click: say why only once.
+  const told = new WeakSet();
+  context.enter = (next) => {
+    if (next?.id !== 'draw-line' || next.stravaSlide || !drawAlong() || context.inIntro())
+      return enter(next);
+    const way = context.hasEntity(next.wayID);
+    const reason = way && drawUnavailable();
+    if (!way || reason) {
+      if (reason && !told.has(next)) flash(`${reason} Drawing normally.`, true);
+      told.add(next);
+      return enter(next);
+    }
+    // Continue extends the end that was selected; a new line has one point.
+    const previous = context.mode();
+    const vertex = next.isContinuing
+      ? previous?.selectedIDs?.().find((id) => id === way.first() || id === way.last())
+      : null;
+    enter(
+      modeSlideDraw(context, {
+        wayID: way.id,
+        isNew: !next.isContinuing,
+        prefix: Boolean(vertex) && vertex === way.first() && vertex !== way.last(),
+        source: heatmapSources()[0],
+        notify: (message) => flash(message),
+      })
+    );
+  };
+  showDrawAlong();
 
   // iD closes over its bundled operation registry. Extending window.iD alone
   // does not register a new operation. Wrap each select mode's public accessor

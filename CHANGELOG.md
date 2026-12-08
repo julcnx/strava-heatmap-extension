@@ -4,7 +4,7 @@
 
 ### `0.17.0` (2026-12-08)
 
-- [iD] Shift + D draws a new line along the Strava heatmap: each click lands on the middle of the nearest trail, and the line from the previous click follows it. One undo step per click; a click with no heatmap nearby is placed as clicked (#55)
+- [iD] Shift + D turns drawing along the Strava heatmap on or off (remembered, the Line button shows it). While on, new lines and Continue follow the heatmap: each click lands on the middle of the nearest trail, and the line from the previous click follows it. One undo step per click; a click with no heatmap nearby is placed as clicked (#55)
 
 ### `0.16.1` (2026-12-04)
 

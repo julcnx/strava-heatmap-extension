@@ -6,7 +6,8 @@
 //   npm run slide-lab -- 223115682 438832711 → render .slide-lab/out/<id>.png
 //
 //   npm run slide-lab:check [-- ids]       → slide every way of the lab list (or
-//                                            the given ones) and compare with
+//                                            the given ones) as iD does, junctions
+//                                            moving, and compare with
 //                                            scripts/slide-lab-snapshots.json
 //   npm run slide-lab:accept [-- ids]      → record the current results there
 //
@@ -592,7 +593,8 @@ async function snapshots(ids, accept) {
     const label = `${id}${name ? ` (${name})` : ''}`;
     let run;
     try {
-      run = await slide(id, activity);
+      // As in iD: road and path junctions and free ends may move.
+      run = await slide(id, activity, { moveEnds: true });
     } catch (error) {
       console.log(`ERROR    ${label}: ${error.tiles ? 'heatmap tiles missing, open it in the lab page once' : error.message}`);
       changes++;
@@ -603,6 +605,7 @@ async function snapshots(ids, accept) {
       result: run.result.map((p) => rounded(p.loc)),
       skipped: run.stats.skipped,
       alongOther: run.stats.alongOther,
+      refused: run.stats.refused,
     };
     if (accept) {
       stored[id] = current;
@@ -627,6 +630,8 @@ async function snapshots(ids, accept) {
       notes.push(`left as drawn ${before.skipped} → ${current.skipped}`);
     if (before.alongOther !== current.alongOther)
       notes.push(`along other ${before.alongOther} → ${current.alongOther}`);
+    if ((before.refused ?? null) !== current.refused)
+      notes.push(`iD refuses: ${before.refused ?? 'no'} → ${current.refused ?? 'no'}`);
     if (!notes.length) {
       console.log(`ok       ${label}`);
       continue;

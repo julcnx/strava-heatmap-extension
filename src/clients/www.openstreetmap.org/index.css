@@ -218,3 +218,12 @@ body {
 .top-toolbar button.bar-button.strava-draw-button.active:hover {
   background: #e44402;
 }
+/* The pending segment while drawing along the heatmap (slide/draw.js), like
+   iD's own while drawing a line */
+.strava-draw-preview line {
+  stroke: #fff;
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-opacity: 0.8;
+  pointer-events: none;
+}

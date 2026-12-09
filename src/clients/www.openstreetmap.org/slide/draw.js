@@ -294,6 +294,35 @@ export function modeSlideDraw(context, { wayID, isNew, prefix, source, notify })
   // The end being drawn from.
   const end = (way) => (prefix ? way.first() : way.last());
 
+  // The pending segment from that end to the pointer. iD draws it as a
+  // temporary node of the way; here it is only drawn on the map, so each
+  // click still starts from the edit it was made on.
+  let pointer = null;
+  function drawPreview() {
+    const layer = context.surface().select('.data-layer.osm');
+    if (layer.empty()) return;
+    let group = layer.select('.strava-draw-preview');
+    if (group.empty())
+      group = layer.insert('g', '.layer-osm.points').attr('class', 'strava-draw-preview');
+    const way = active && context.hasEntity(wayID);
+    const from = way && context.hasEntity(end(way));
+    const ends = from && pointer ? [[from.loc, pointer].map(context.projection)] : [];
+    const line = group.selectAll('line').data(ends);
+    line.exit().remove();
+    line
+      .enter()
+      .append('line')
+      .merge(line)
+      .attr('x1', (d) => d[0][0])
+      .attr('y1', (d) => d[0][1])
+      .attr('x2', (d) => d[1][0])
+      .attr('y2', (d) => d[1][1]);
+  }
+  function movePreview(event) {
+    pointer = context.projection.invert(context.map().mouse(event));
+    drawPreview();
+  }
+
   // A new line's first point, placed by iD where it was clicked, goes onto the
   // heat too, in the edit that created it. Not when it is on another feature.
   async function snapFirst() {
@@ -407,6 +436,8 @@ export function modeSlideDraw(context, { wayID, isNew, prefix, source, notify })
     context.map().dblclickZoomEnable(false);
     context.install(behavior);
     context.history().on('undone.strava-slide-draw', undone);
+    context.surface().on('pointermove.strava-slide-draw', movePreview);
+    context.map().on('drawn.strava-slide-draw', drawPreview);
     if (isNew) enqueue({ first: true });
   };
 
@@ -416,6 +447,9 @@ export function modeSlideDraw(context, { wayID, isNew, prefix, source, notify })
     queue.length = 0;
     context.uninstall(behavior);
     context.history().on('undone.strava-slide-draw', null);
+    context.surface().on('pointermove.strava-slide-draw', null);
+    context.map().on('drawn.strava-slide-draw', null);
+    drawPreview();
     zoomLater();
   };
 

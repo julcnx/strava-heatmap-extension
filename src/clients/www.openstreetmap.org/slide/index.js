@@ -24,7 +24,7 @@ import {
   movableFixedIndices,
   selectionUnchanged,
 } from './action.js';
-import { modeSlideDraw, reslideAfterDrag } from './draw.js';
+import { modeSlideAdd, modeSlideDraw, reslideAfterDrag } from './draw.js';
 import { loadSlideTiles, slideTileURL } from './tiles.js';
 
 // iD expects menu labels to be functions that append text to a d3 selection;
@@ -503,12 +503,8 @@ export async function setupSlide(
     return operation();
   }
 
-  // "Draw along the heatmap" (draw.js): while on, iD's own line drawing, a new
-  // line or Continue, follows the heatmap. A Heatmap button next to Point, Line
-  // and Area, or Shift+D, turns it on and off; the choice is remembered.
-  // Turning it on starts a new line.
-  const DRAW_ALONG = 'strava-heatmap-draw-along';
-  const drawAlong = () => localStorage.getItem(DRAW_ALONG) === '1';
+  // The Heatmap button (draw.js), next to Point, Line and Area, or Shift+D:
+  // draws a new line along the heatmap, or continues the selected end of one.
   const flash = (message, disabled = false) =>
     context
       .ui()
@@ -520,52 +516,27 @@ export async function setupSlide(
   // The button sits in iD's Point/Line/Area group, which iD only fills with
   // its own buttons (its toolbar would choke on an item it did not create).
   // iD can rebuild the toolbar, so it is added again when missing.
-  function showDrawAlong() {
+  function showHeatmapButton() {
     const group = context
       .container()
       .node()
       .querySelector('.top-toolbar .toolbar-item.old-modes .joined');
     if (!group) return;
-    let button = group.querySelector('.strava-draw-toggle');
+    let button = group.querySelector('.strava-draw-button');
     if (!button) {
       button = document.createElement('button');
       button.type = 'button';
-      button.className = 'bar-button strava-draw-toggle';
-      button.title = 'Draw lines along the Strava heatmap (Shift+D)';
+      button.className = 'bar-button strava-draw-button';
+      button.title =
+        'Draw a line along the Strava heatmap, or continue the selected end of a line (Shift+D)';
       button.innerHTML =
         '<svg class="icon"><use href="#iD-operation-slide"></use></svg><span class="label">Heatmap</span>';
-      button.addEventListener('click', toggleDrawAlong);
+      button.addEventListener('click', drawAlongHeatmap);
       group.append(button);
     }
-    button.classList.toggle('active', drawAlong());
-    button.setAttribute('aria-pressed', String(drawAlong()));
-  }
-
-  async function toggleDrawAlong() {
-    if (drawAlong()) localStorage.removeItem(DRAW_ALONG);
-    else if (await ensureNotice()) localStorage.setItem(DRAW_ALONG, '1');
-    else return;
-    showDrawAlong();
-    if (!drawAlong()) return flash('Drawing along the Strava heatmap is off.');
-    const reason = drawUnavailable();
-    if (reason) return flash(reason, true);
-    flash('Drawing along the Strava heatmap: new lines and Continue follow the heatmap.');
-    // Start a line, as iD's Line button does.
-    if (['browse', 'select'].includes(context.mode()?.id) && context.editable())
-      context.container().node().querySelector('.top-toolbar button.add-line')?.click();
-  }
-
-  function drawKeypress(event) {
-    if (event.defaultPrevented || event.repeat || event.isComposing) return;
-    const target = event.target;
-    if (
-      target instanceof Element &&
-      (target.isContentEditable ||
-        target.closest('input, textarea, select, [role="textbox"]'))
-    )
-      return;
-    event.preventDefault();
-    toggleDrawAlong();
+    const active = context.mode()?.button === 'heatmap';
+    button.classList.toggle('active', active);
+    button.setAttribute('aria-pressed', String(active));
   }
 
   // Why lines cannot be drawn along the heatmap right now, or false.
@@ -578,12 +549,65 @@ export async function setupSlide(
     return false;
   }
 
-  // iD enters its draw-line mode after starting a new line or for Continue.
-  // While drawing along the heatmap, enter draw.js's mode for that line instead.
-  // And when iD's drag of a point ends, slide new lines through it again.
+  async function drawAlongHeatmap() {
+    const mode = context.mode();
+    // Pressed again before the first click: stop, like iD's own buttons.
+    if (mode?.stravaSlide && mode.id === 'add-line')
+      return context.enter(window.iD.modeBrowse(context));
+    if (
+      !['browse', 'select'].includes(mode?.id) ||
+      !context.editable() ||
+      context.inIntro()
+    )
+      return;
+    const reason = drawUnavailable();
+    if (reason) return flash(reason, true);
+    if (!(await ensureNotice())) return;
+    const options = {
+      source: heatmapSources()[0],
+      notify: (message) => flash(message),
+    };
+    // A selected end point of one line: continue that line.
+    const graph = context.graph();
+    const ids = context.mode()?.id === 'select' ? context.mode().selectedIDs() : [];
+    const vertex = ids.length === 1 && graph.hasEntity(ids[0]);
+    const ways =
+      vertex?.type === 'node'
+        ? graph
+            .parentWays(vertex)
+            .filter(
+              (way) =>
+                way.geometry(graph) === 'line' && !way.isClosed() && way.affix(vertex.id)
+            )
+        : [];
+    if (ways.length === 1)
+      return context.enter(
+        modeSlideDraw(context, {
+          ...options,
+          wayID: ways[0].id,
+          isNew: false,
+          prefix: ways[0].affix(vertex.id) === 'prefix',
+        })
+      );
+    context.enter(modeSlideAdd(context, options));
+  }
+
+  function drawKeypress(event) {
+    if (event.defaultPrevented || event.repeat || event.isComposing) return;
+    const target = event.target;
+    if (
+      target instanceof Element &&
+      (target.isContentEditable ||
+        target.closest('input, textarea, select, [role="textbox"]'))
+    )
+      return;
+    event.preventDefault();
+    drawAlongHeatmap();
+  }
+
+  // When iD's drag of a point ends, slide lines drawn along the heatmap
+  // through it again.
   const enter = context.enter;
-  // iD re-enters its own draw mode after each click: say why only once.
-  const told = new WeakSet();
   let dragStart = null;
   context.enter = (next) => {
     const current = context.mode();
@@ -595,38 +619,15 @@ export async function setupSlide(
       enter(next);
       const node = nodeID && context.hasEntity(nodeID);
       const moved = node && before.hasEntity(nodeID)?.loc.join() !== node.loc.join();
-      if (moved && drawAlong() && !context.inIntro() && !drawUnavailable())
+      if (moved && !context.inIntro() && !drawUnavailable())
         reslideAfterDrag(context, nodeID, {
           source: heatmapSources()[0],
           notify: (message) => flash(message, true),
         });
       return;
     }
-    if (next?.id !== 'draw-line' || next.stravaSlide || !drawAlong() || context.inIntro())
-      return enter(next);
-    const way = context.hasEntity(next.wayID);
-    const reason = way && drawUnavailable();
-    if (!way || reason) {
-      if (reason && !told.has(next)) flash(`${reason} Drawing normally.`, true);
-      told.add(next);
-      return enter(next);
-    }
-    // Continue extends the end that was selected; a new line has one point.
-    const previous = context.mode();
-    const vertex = next.isContinuing
-      ? previous?.selectedIDs?.().find((id) => id === way.first() || id === way.last())
-      : null;
-    enter(
-      modeSlideDraw(context, {
-        wayID: way.id,
-        isNew: !next.isContinuing,
-        prefix: Boolean(vertex) && vertex === way.first() && vertex !== way.last(),
-        source: heatmapSources()[0],
-        notify: (message) => flash(message),
-      })
-    );
+    return enter(next);
   };
-  showDrawAlong();
 
   // iD closes over its bundled operation registry. Extending window.iD alone
   // does not register a new operation. Wrap each select mode's public accessor
@@ -641,7 +642,7 @@ export async function setupSlide(
     // select mode, rather than only on first selection.
     context.keybinding().off(shortcut).on(shortcut, keypress);
     context.keybinding().off(drawShortcut).on(drawShortcut, drawKeypress);
-    showDrawAlong();
+    showHeatmapButton();
     const mode = context.mode();
     if (mode?.id !== 'select' || !mode.operations || wrapped.has(mode)) return;
     const original = mode.operations;

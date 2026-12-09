@@ -7,7 +7,7 @@ const SHORTCUTS = [
   ['⇧', 'H', 'Toggle only the Strava heatmap'],
   ['⇧', 'W', 'Toggle the OpenStreetMap data'],
   ['⇧', 'S', 'Slide the selected line along the Strava heatmap'],
-  ['⇧', 'D', 'Draw lines along the Strava heatmap (on or off), and start a line'],
+  ['⇧', 'D', 'Draw a line along the heatmap, or continue a selected end'],
 ];
 
 function column() {

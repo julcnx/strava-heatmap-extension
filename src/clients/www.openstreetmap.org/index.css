@@ -209,15 +209,6 @@ body {
   color: #ff7a6b;
 }
 
-/* Heatmap button next to Point, Line and Area (see slide/index.js): orange while
-   lines are drawn along the Strava heatmap */
-.top-toolbar button.bar-button.strava-draw-button.active {
-  background: #fc4c02;
-  color: #fff;
-}
-.top-toolbar button.bar-button.strava-draw-button.active:hover {
-  background: #e44402;
-}
 /* The pending segment while drawing along the heatmap (slide/draw.js), like
    iD's own while drawing a line */
 .strava-draw-preview line {

@@ -67,7 +67,7 @@ function otherWays(context, graph, locations, wayID) {
 
 // How far a click looks for heat: SNAP_PIXELS on screen, so a click that looks
 // close to the trail lands on it at any zoom, within the heat loaded around it.
-const SNAP_PIXELS = 25;
+const SNAP_PIXELS = 50;
 const SNAP_METERS = [20, 60];
 function snapMeters(context, loc) {
   const metersPerPixel =

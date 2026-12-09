@@ -960,9 +960,14 @@ async function trace(raster, start, end, originalStart, originalEnd, radius, opt
 
 // Slide drawing mode (#55): where a click lands. The nearest heat within
 // `radiusMeters`, then up the heat to the middle of its band, one pixel at a
-// time. null when there is no heat that close.
+// time. null when there is no heat that close. The heat counts from half the
+// brightest within reach (CLICK_HEAT at most, CLICK_MIN_HEAT at least): a
+// faint trail where few people go is still a trail (lab, clicks 15 to 45 m
+// off with the heat 5 times fainter: 33% placed as clicked with a fixed
+// CLICK_HEAT, 3% this way; unchanged on normal heat).
 const CLICK_SNAP_METERS = 20;
 const CLICK_HEAT = 0.12;
+const CLICK_MIN_HEAT = 0.03;
 export function snapToHeat(loc, raster, radiusMeters = CLICK_SNAP_METERS) {
   const scale = metersPerPixel(loc[1], raster.zoom);
   const [px, py] = project(loc, raster.zoom).map(Math.round);
@@ -977,11 +982,18 @@ export function snapToHeat(loc, raster, radiusMeters = CLICK_SNAP_METERS) {
       : 0;
   };
   const r = Math.ceil(radiusMeters / scale);
+  let brightest = 0;
+  for (let dy = -r; dy <= r; dy++)
+    for (let dx = -r; dx <= r; dx++)
+      if (Math.hypot(dx, dy) <= r)
+        brightest = Math.max(brightest, heat(px + dx, py + dy));
+  if (brightest < CLICK_MIN_HEAT) return null;
+  const threshold = Math.min(CLICK_HEAT, Math.max(CLICK_MIN_HEAT, brightest / 2));
   let best = null;
   for (let dy = -r; dy <= r; dy++)
     for (let dx = -r; dx <= r; dx++) {
       const d = Math.hypot(dx, dy);
-      if (d <= r && heat(px + dx, py + dy) >= CLICK_HEAT && (!best || d < best.d))
+      if (d <= r && heat(px + dx, py + dy) >= threshold && (!best || d < best.d))
         best = { x: px + dx, y: py + dy, d };
     }
   if (!best) return null;

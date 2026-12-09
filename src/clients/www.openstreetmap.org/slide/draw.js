@@ -46,19 +46,33 @@ function otherWays(context, graph, locations, wayID) {
       [Math.max(...locations.map((l) => l[0])), Math.max(...locations.map((l) => l[1]))]
     )
     .padByMeters(SLIDE_DEFAULTS.maxSearchRadiusMeters);
-  return context
-    .history()
-    .intersects(extent)
-    .filter(
-      (entity) =>
-        entity.type === 'way' &&
-        entity.id !== wayID &&
-        entity.tags.highway &&
-        (!entity.tags.tunnel || entity.tags.tunnel === 'no')
-    )
-    .map((way) =>
-      way.nodes.flatMap((id) => (graph.hasEntity(id) ? [graph.entity(id).loc] : []))
-    );
+  return (
+    context
+      .history()
+      .intersects(extent)
+      .filter(
+        (entity) =>
+          entity.type === 'way' &&
+          entity.id !== wayID &&
+          entity.tags.highway &&
+          (!entity.tags.tunnel || entity.tags.tunnel === 'no')
+      )
+      // As in `graph`: a click may have just joined one of them.
+      .flatMap((entity) => (graph.hasEntity(entity.id) ? [graph.entity(entity.id)] : []))
+      .map((way) =>
+        way.nodes.flatMap((id) => (graph.hasEntity(id) ? [graph.entity(id).loc] : []))
+      )
+  );
+}
+
+// How far a click looks for heat: SNAP_PIXELS on screen, so a click that looks
+// close to the trail lands on it at any zoom, within the heat loaded around it.
+const SNAP_PIXELS = 25;
+const SNAP_METERS = [20, 60];
+function snapMeters(context, loc) {
+  const metersPerPixel =
+    (40075016.686 * Math.cos((loc[1] * Math.PI) / 180)) / 2 ** (context.map().zoom() + 8);
+  return Math.max(SNAP_METERS[0], Math.min(SNAP_METERS[1], SNAP_PIXELS * metersPerPixel));
 }
 
 // Slide searches for the trail only near the straight segment between two
@@ -204,8 +218,6 @@ export function modeSlideDraw(context, { wayID, isNew, prefix, source, notify })
   // Clicks wait here while the previous one is still loading tiles or sliding.
   const queue = [];
   let running = false;
-  // Where a new line's first point goes on the heat, applied with the next click.
-  let firstLoc = null;
 
   const behavior = iD
     .behaviorDraw(context)
@@ -243,14 +255,16 @@ export function modeSlideDraw(context, { wayID, isNew, prefix, source, notify })
   const end = (way) => (prefix ? way.first() : way.last());
 
   // A new line's first point, placed by iD where it was clicked, goes onto the
-  // heat too, with the next click (iD's edit that created it must stay as it
-  // is: cancelling returns to it). Not when it is on another feature.
+  // heat too, in iD's edit that created it. Not when it is on another feature.
   async function snapFirst() {
     const graph = context.graph();
     const node = graph.entity(end(graph.entity(wayID)));
     if (Object.keys(node.tags).length || graph.parentWays(node).length !== 1) return;
-    firstLoc = snapToHeat(node.loc, await heatRaster([node.loc], source, signal));
-    if (!firstLoc) notify('No heatmap here: point placed as clicked.');
+    const heat = await heatRaster([node.loc], source, signal);
+    const snapped = snapToHeat(node.loc, heat, snapMeters(context, node.loc));
+    if (!snapped) return notify('No heatmap here: point placed as clicked.');
+    if (!active || context.graph() !== graph) return;
+    context.replace(iD.actionMoveNode(node.id, snapped));
   }
 
   async function add(click) {
@@ -265,7 +279,7 @@ export function modeSlideDraw(context, { wayID, isNew, prefix, source, notify })
     let noHeat = false;
     if (!click.node && !click.edge) {
       heat = await heatRaster([previous.loc, loc], source, signal);
-      const snapped = snapToHeat(loc, heat);
+      const snapped = snapToHeat(loc, heat, snapMeters(context, loc));
       if (snapped) loc = snapped;
       else {
         noHeat = true;
@@ -276,8 +290,6 @@ export function modeSlideDraw(context, { wayID, isNew, prefix, source, notify })
 
     // The new vertex, as iD's own drawing adds it.
     const actions = [];
-    if (firstLoc) actions.push(iD.actionMoveNode(previous.id, firstLoc));
-    firstLoc = null;
     let node = click.node;
     if (!node) {
       node = new iD.osmNode({ loc });
@@ -327,12 +339,13 @@ export function modeSlideDraw(context, { wayID, isNew, prefix, source, notify })
     exitTo(iD.modeSelect(context, [wayID]).newFeature(isNew));
   }
 
-  // Back to before drawing: for a new line, also iD's edit that started it.
+  // Back to before drawing: a new line goes entirely, with iD's edit that
+  // started it (and its first point moved onto the heat).
   function cancel() {
     active = false;
     context.pauseChangeDispatch();
-    while (context.graph() !== startGraph) context.pop();
-    if (isNew) context.pop(1);
+    if (isNew) while (context.hasEntity(wayID)) context.pop();
+    else while (context.graph() !== startGraph) context.pop();
     context.resumeChangeDispatch();
     context.enter(iD.modeBrowse(context));
   }

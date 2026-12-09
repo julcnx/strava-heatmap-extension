@@ -504,12 +504,11 @@ export async function setupSlide(
   }
 
   // "Draw along the heatmap" (draw.js): while on, iD's own line drawing, a new
-  // line or Continue, follows the heatmap. Shift+D turns it on and off, and the
-  // choice is remembered. The Line button shows it.
+  // line or Continue, follows the heatmap. A Heatmap button next to Point, Line
+  // and Area, or Shift+D, turns it on and off; the choice is remembered.
+  // Turning it on starts a new line.
   const DRAW_ALONG = 'strava-heatmap-draw-along';
   const drawAlong = () => localStorage.getItem(DRAW_ALONG) === '1';
-  const showDrawAlong = () =>
-    context.container().classed('strava-draw-along', drawAlong());
   const flash = (message, disabled = false) =>
     context
       .ui()
@@ -518,7 +517,45 @@ export async function setupSlide(
       .iconClass(disabled ? 'operation disabled strava-slide-error' : 'operation')
       .label(label(message))();
 
-  async function drawKeypress(event) {
+  // The button sits in iD's Point/Line/Area group, which iD only fills with
+  // its own buttons (its toolbar would choke on an item it did not create).
+  // iD can rebuild the toolbar, so it is added again when missing.
+  function showDrawAlong() {
+    const group = context
+      .container()
+      .node()
+      .querySelector('.top-toolbar .toolbar-item.old-modes .joined');
+    if (!group) return;
+    let button = group.querySelector('.strava-draw-toggle');
+    if (!button) {
+      button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'bar-button strava-draw-toggle';
+      button.title = 'Draw lines along the Strava heatmap (Shift+D)';
+      button.innerHTML =
+        '<svg class="icon"><use href="#iD-operation-slide"></use></svg><span class="label">Heatmap</span>';
+      button.addEventListener('click', toggleDrawAlong);
+      group.append(button);
+    }
+    button.classList.toggle('active', drawAlong());
+    button.setAttribute('aria-pressed', String(drawAlong()));
+  }
+
+  async function toggleDrawAlong() {
+    if (drawAlong()) localStorage.removeItem(DRAW_ALONG);
+    else if (await ensureNotice()) localStorage.setItem(DRAW_ALONG, '1');
+    else return;
+    showDrawAlong();
+    if (!drawAlong()) return flash('Drawing along the Strava heatmap is off.');
+    const reason = drawUnavailable();
+    if (reason) return flash(reason, true);
+    flash('Drawing along the Strava heatmap: new lines and Continue follow the heatmap.');
+    // Start a line, as iD's Line button does.
+    if (['browse', 'select'].includes(context.mode()?.id) && context.editable())
+      context.container().node().querySelector('.top-toolbar button.add-line')?.click();
+  }
+
+  function drawKeypress(event) {
     if (event.defaultPrevented || event.repeat || event.isComposing) return;
     const target = event.target;
     if (
@@ -528,15 +565,7 @@ export async function setupSlide(
     )
       return;
     event.preventDefault();
-    if (drawAlong()) localStorage.removeItem(DRAW_ALONG);
-    else if (await ensureNotice()) localStorage.setItem(DRAW_ALONG, '1');
-    else return;
-    showDrawAlong();
-    flash(
-      drawAlong()
-        ? 'Drawing along the Strava heatmap: new lines and Continue follow the heatmap.'
-        : 'Drawing along the Strava heatmap is off.'
-    );
+    toggleDrawAlong();
   }
 
   // Why lines cannot be drawn along the heatmap right now, or false.
@@ -612,6 +641,7 @@ export async function setupSlide(
     // select mode, rather than only on first selection.
     context.keybinding().off(shortcut).on(shortcut, keypress);
     context.keybinding().off(drawShortcut).on(drawShortcut, drawKeypress);
+    showDrawAlong();
     const mode = context.mode();
     if (mode?.id !== 'select' || !mode.operations || wrapped.has(mode)) return;
     const original = mode.operations;

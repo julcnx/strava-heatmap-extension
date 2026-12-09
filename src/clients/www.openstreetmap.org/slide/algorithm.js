@@ -959,11 +959,11 @@ async function trace(raster, start, end, originalStart, originalEnd, radius, opt
 }
 
 // Slide drawing mode (#55): where a click lands. The nearest heat within
-// CLICK_SNAP_METERS, then up the heat to the middle of its band, one pixel at a
+// `radiusMeters`, then up the heat to the middle of its band, one pixel at a
 // time. null when there is no heat that close.
 const CLICK_SNAP_METERS = 20;
 const CLICK_HEAT = 0.12;
-export function snapToHeat(loc, raster) {
+export function snapToHeat(loc, raster, radiusMeters = CLICK_SNAP_METERS) {
   const scale = metersPerPixel(loc[1], raster.zoom);
   const [px, py] = project(loc, raster.zoom).map(Math.round);
   const heat = (x, y) => {
@@ -976,7 +976,7 @@ export function snapToHeat(loc, raster) {
       ? raster.density[i]
       : 0;
   };
-  const r = Math.ceil(CLICK_SNAP_METERS / scale);
+  const r = Math.ceil(radiusMeters / scale);
   let best = null;
   for (let dy = -r; dy <= r; dy++)
     for (let dx = -r; dx <= r; dx++) {

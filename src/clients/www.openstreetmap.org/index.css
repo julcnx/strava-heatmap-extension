@@ -209,7 +209,12 @@ body {
   color: #ff7a6b;
 }
 
-/* Drawing along the Strava heatmap is on (see slide/index.js): mark the Line button */
-.strava-draw-along button.add-line.add-button {
-  box-shadow: inset 0 -3px 0 #fc4c02;
+/* Heatmap button next to Point, Line and Area (see slide/index.js): orange while
+   lines are drawn along the Strava heatmap */
+.top-toolbar button.bar-button.strava-draw-toggle.active {
+  background: #fc4c02;
+  color: #fff;
+}
+.top-toolbar button.bar-button.strava-draw-toggle.active:hover {
+  background: #e44402;
 }

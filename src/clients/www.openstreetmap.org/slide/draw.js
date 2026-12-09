@@ -19,7 +19,9 @@ import {
   createHeatmapRaster,
   SLIDE_DEFAULTS,
   slideLineTwice,
+  slidePaths,
   snapToHeat,
+  unproject,
 } from './algorithm.js';
 import { createSlideAction, getSlideSelection } from './action.js';
 import { loadSlideTiles } from './tiles.js';
@@ -59,6 +61,32 @@ function otherWays(context, graph, locations, wayID) {
     );
 }
 
+// Slide searches for the trail only near the straight segment between two
+// clicks (SLIDE_DEFAULTS.maxSearchRadiusMeters). When the trail swings out
+// further, route along the heat between them instead (slidePaths) and slide
+// that route, with a vertex every ROUTE_VERTEX_METERS. Routing searches freely,
+// so it may take a brighter trail: it is only the fallback.
+const ROUTE_VERTEX_METERS = 15;
+const groundMeters = (a, b) =>
+  Math.hypot(
+    (b[0] - a[0]) * 111320 * Math.cos((a[1] * Math.PI) / 180),
+    (b[1] - a[1]) * 110540
+  );
+async function routeAlongHeat(ends, heat, signal) {
+  const [path] = await slidePaths(ends[0], [ends[1]], heat, { signal });
+  const line = [ends[0]];
+  for (const point of path.points.slice(1, -1)) {
+    const loc = unproject(point, heat.zoom);
+    if (
+      groundMeters(line.at(-1), loc) >= ROUTE_VERTEX_METERS &&
+      groundMeters(loc, ends[1]) >= ROUTE_VERTEX_METERS / 2
+    )
+      line.push(loc);
+  }
+  line.push(ends[1]);
+  return line;
+}
+
 // The graph with the section of `wayID` between nodes `a` and `b` replaced by
 // a slid one: only its two ends stay, the points between are slid anew. Throws
 // SLIDE_NO_SIGNAL when there is no heatmap trail; null when Slide cannot
@@ -68,16 +96,31 @@ async function slideSection(context, graph, wayID, a, b, { source, signal, heat 
   if (!selection || selection.way.id !== wayID) return null;
   const last = selection.nodes.length - 1;
   // The two ends in the way's order, as Slide expects them.
-  const locations = [selection.nodes[0].loc, selection.nodes[last].loc];
-  heat ||= await heatRaster(locations, source, signal);
-  const result = await slideLineTwice(locations, heat, {
-    fixedIndices: [0, 1],
-    otherWays: otherWays(context, graph, locations, wayID),
-    endsAsJunctions: true,
-    signal,
-  });
-  // Its second end is the selection's last node; the old points between go.
-  const records = result.map((p) => (p.nodeIndex === 1 ? { ...p, nodeIndex: last } : p));
+  const ends = [selection.nodes[0].loc, selection.nodes[last].loc];
+  heat ||= await heatRaster(ends, source, signal);
+  const slide = (line, raster) =>
+    slideLineTwice(line, raster, {
+      fixedIndices: [0, line.length - 1],
+      otherWays: otherWays(context, graph, line, wayID),
+      endsAsJunctions: true,
+      signal,
+    });
+  let line = ends;
+  let result;
+  try {
+    result = await slide(ends, heat);
+  } catch (error) {
+    if (error.code !== 'SLIDE_NO_SIGNAL') throw error;
+    line = await routeAlongHeat(ends, heat, signal);
+    result = await slide(line, await heatRaster(line, source, signal));
+  }
+  // Only the two ends are graph nodes: the selection's first and last. The
+  // old points between go, and so do the route's own vertices.
+  const records = result.map((p) =>
+    p.nodeIndex === 0
+      ? p
+      : { ...p, nodeIndex: p.nodeIndex === line.length - 1 ? last : null }
+  );
   return createSlideAction(
     graph,
     selection,

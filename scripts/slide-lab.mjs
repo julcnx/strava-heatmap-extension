@@ -803,11 +803,20 @@ export async function routeClicks(wayId, activity, mode = 'route') {
     const line = [whole.snapped[0]];
     const times = [];
     let skipped = 0,
-      straight = 0;
+      straight = 0,
+      routed = 0;
     for (let k = 1; k < clicks.length; k++) {
       const started = Date.now();
       try {
-        const section = await slideClicks([line.at(-1), clicks[k]], raster, others, signal);
+        let section;
+        try {
+          section = await slideClicks([line.at(-1), clicks[k]], raster, others, signal);
+        } catch (error) {
+          if (error.code !== 'SLIDE_NO_SIGNAL') throw error;
+          // As draw.js: beyond Slide's corridor, route along the heat, then slide.
+          section = await slideClicks([line.at(-1), clicks[k]], raster, others, signal, true);
+          routed++;
+        }
         skipped += section.skipped;
         line.push(...section.locs.slice(1));
       } catch (error) {
@@ -833,6 +842,7 @@ export async function routeClicks(wayId, activity, mode = 'route') {
         clicks: clicks.length,
         leftAsDrawn: skipped,
         straight,
+        routed,
         // Where sliding click by click differs from sliding the whole line.
         furthestFromWhole: +furthest(line, whole.locs).d.toFixed(1),
         points: line.length,

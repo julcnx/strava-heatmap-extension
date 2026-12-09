@@ -2,7 +2,8 @@
  * iD integration for Strava Slide.
  *
  * This module is the only one that talks to the editor. Its responsibilities:
- *   * register Slide in iD's context menu and on Shift+S,
+ *   * register Slide in iD's context menu and on Shift+S, and drawing along
+ *     the heatmap (draw.js) as a toolbar button (4) and on Shift+A,
  *   * show the progress / heatmap-chooser dialog,
  *   * run the pipeline: tiles.js (download) → png.js (decode, via tiles.js) →
  *     algorithm.js (fit the line to the heatmap) → action.js (graph edit), and
@@ -57,7 +58,11 @@ async function installIcon() {
   symbol.id = 'iD-operation-slide';
   symbol.setAttribute('viewBox', svg.getAttribute('viewBox'));
   for (const child of [...svg.children]) symbol.append(document.importNode(child, true));
-  sprite.append(symbol);
+  // The same icon for "Continue along heatmap", which iD looks up by its id
+  // when it flashes the operation on touch screens.
+  const alias = symbol.cloneNode(true);
+  alias.id = 'iD-operation-continue-heatmap';
+  sprite.append(symbol, alias);
   document.body.append(sprite);
 }
 
@@ -214,7 +219,8 @@ export async function setupSlide(
   await installIcon();
   let busy = false;
   const shortcut = window.iD.uiCmd('⇧S');
-  const drawShortcut = window.iD.uiCmd('⇧D');
+  const drawShortcut = '4';
+  const continueShortcut = window.iD.uiCmd('⇧A');
 
   // Create the iD operation ("Slide") for the given selected IDs. iD asks
   // available()/disabled() whenever the context menu opens or a shortcut is
@@ -503,8 +509,9 @@ export async function setupSlide(
     return operation();
   }
 
-  // The Heatmap button (draw.js), next to Point, Line and Area, or Shift+D:
-  // draws a new line along the heatmap, or continues the selected end of one.
+  // Drawing along the heatmap (draw.js): the Heatmap button next to Point,
+  // Line and Area (or 4) draws a new line, and "Continue along heatmap" in
+  // the context menu (or Shift+A) continues the selected end of one.
   const flash = (message, disabled = false) =>
     context
       .ui()
@@ -527,12 +534,22 @@ export async function setupSlide(
       button = document.createElement('button');
       button.type = 'button';
       button.className = 'bar-button strava-draw-button';
-      button.title =
-        'Draw a line along the Strava heatmap, or continue the selected end of a line (Shift+D)';
       button.innerHTML =
         '<svg class="icon"><use href="#iD-operation-slide"></use></svg><span class="label">Heatmap</span>';
       button.addEventListener('click', drawAlongHeatmap);
       group.append(button);
+      // The same tooltip as iD's own buttons.
+      context
+        .container()
+        .select('.strava-draw-button')
+        .call(
+          window.iD
+            .uiTooltip()
+            .placement('bottom')
+            .title('Draw a line along the Strava heatmap.')
+            .keys([drawShortcut])
+            .scrollContainer(context.container().select('.top-toolbar'))
+        );
     }
     const active = context.mode()?.button === 'heatmap';
     button.classList.toggle('active', active);
@@ -560,36 +577,82 @@ export async function setupSlide(
       context.inIntro()
     )
       return;
+    // Like iD's Line button, which does not continue a selected line either.
     const reason = drawUnavailable();
     if (reason) return flash(reason, true);
     if (!(await ensureNotice())) return;
-    const options = {
-      source: heatmapSources()[0],
-      notify: (message) => flash(message),
-    };
-    // A selected end point of one line: continue that line.
+    context.enter(modeSlideAdd(context, drawOptions()));
+  }
+
+  const drawOptions = () => ({
+    source: heatmapSources()[0],
+    notify: (message) => flash(message),
+  });
+
+  // The line to continue from the selected end point, as iD's Continue
+  // finds it: one vertex, and optionally the line, when it ends several.
+  function continueCandidates(ids) {
     const graph = context.graph();
-    const ids = context.mode()?.id === 'select' ? context.mode().selectedIDs() : [];
-    const vertex = ids.length === 1 && graph.hasEntity(ids[0]);
-    const ways =
-      vertex?.type === 'node'
-        ? graph
-            .parentWays(vertex)
-            .filter(
-              (way) =>
-                way.geometry(graph) === 'line' && !way.isClosed() && way.affix(vertex.id)
-            )
-        : [];
-    if (ways.length === 1)
-      return context.enter(
-        modeSlideDraw(context, {
-          ...options,
-          wayID: ways[0].id,
-          isNew: false,
-          prefix: ways[0].affix(vertex.id) === 'prefix',
-        })
+    const entities = ids.map((id) => graph.hasEntity(id));
+    const vertices = entities.filter((e) => e?.type === 'node');
+    const lines = entities.filter((e) => e?.type === 'way');
+    if (vertices.length !== 1 || lines.length > 1) return [];
+    if (vertices.length + lines.length !== ids.length) return [];
+    return graph
+      .parentWays(vertices[0])
+      .filter(
+        (way) =>
+          way.geometry(graph) === 'line' &&
+          !way.isClosed() &&
+          way.affix(vertices[0].id) &&
+          (!lines.length || lines[0] === way)
+      )
+      .map((way) => ({ way, prefix: way.affix(vertices[0].id) === 'prefix' }));
+  }
+
+  // "Continue along heatmap" in the context menu, next to iD's Continue.
+  function createContinueOperation(ids) {
+    const operation = async () => {
+      if (operation.disabled()) return;
+      if (!(await ensureNotice())) return;
+      if (operation.disabled()) return;
+      const [{ way, prefix }] = continueCandidates(ids);
+      context.enter(
+        modeSlideDraw(context, { ...drawOptions(), wayID: way.id, isNew: false, prefix })
       );
-    context.enter(modeSlideAdd(context, options));
+    };
+    operation.id = 'continue-heatmap';
+    operation.icon = () => '#iD-operation-slide';
+    operation.keys = [continueShortcut];
+    operation.title = label('Continue along heatmap');
+    operation.annotation = () => 'Continue a line along Strava heatmap';
+    operation.available = () => continueCandidates(ids).length > 0;
+    operation.disabled = () => {
+      if (context.inIntro() || !context.editable())
+        return 'Drawing along the heatmap is unavailable outside normal editing mode.';
+      if (continueCandidates(ids).length > 1)
+        return 'Several lines end here: select the line to continue too.';
+      return drawUnavailable();
+    };
+    operation.tooltip = () =>
+      operation.disabled() || 'Continue this line along the Strava heatmap.';
+    return operation;
+  }
+
+  function continueKeypress(event) {
+    if (event.defaultPrevented || event.repeat || event.isComposing) return;
+    const mode = context.mode();
+    if (mode?.id !== 'select') return;
+    event.preventDefault();
+    const operation = createContinueOperation(mode.selectedIDs().slice());
+    if (!operation.available())
+      return flash(
+        'Select the end point of a line to continue it along the heatmap.',
+        true
+      );
+    if (operation.disabled()) return flash(operation.tooltip(), true);
+    context.ui().closeEditMenu();
+    operation();
   }
 
   function drawKeypress(event) {
@@ -642,12 +705,23 @@ export async function setupSlide(
     // select mode, rather than only on first selection.
     context.keybinding().off(shortcut).on(shortcut, keypress);
     context.keybinding().off(drawShortcut).on(drawShortcut, drawKeypress);
+    context.keybinding().off(continueShortcut).on(continueShortcut, continueKeypress);
     showHeatmapButton();
     const mode = context.mode();
     if (mode?.id !== 'select' || !mode.operations || wrapped.has(mode)) return;
     const original = mode.operations;
     mode.operations = function (...args) {
-      const operations = original.apply(this, args);
+      let operations = original.apply(this, args);
+      const continueHeatmap = createContinueOperation(mode.selectedIDs().slice());
+      if (
+        continueHeatmap.available() &&
+        !operations.some((op) => op.id === continueHeatmap.id)
+      ) {
+        // Just after iD's Continue, or first if iD does not show it.
+        const index = operations.findIndex((op) => op.id === 'continue') + 1;
+        operations = operations.slice();
+        operations.splice(index, 0, continueHeatmap);
+      }
       const slide = createOperation(mode.selectedIDs().slice());
       if (!slide.available() || operations.some((op) => op.id === 'slide'))
         return operations;

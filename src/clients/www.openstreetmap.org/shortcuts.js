@@ -7,7 +7,8 @@ const SHORTCUTS = [
   ['⇧', 'H', 'Toggle only the Strava heatmap'],
   ['⇧', 'W', 'Toggle the OpenStreetMap data'],
   ['⇧', 'S', 'Slide the selected line along the Strava heatmap'],
-  ['⇧', 'D', 'Draw a line along the heatmap, or continue a selected end'],
+  ['', '4', 'Draw a line along the Strava heatmap'],
+  ['⇧', 'A', 'Continue the selected line along the heatmap'],
 ];
 
 function column() {
@@ -35,7 +36,8 @@ function column() {
     const shortcutKey = document.createElement('kbd');
     shortcutKey.className = 'shortcut';
     shortcutKey.textContent = key;
-    wrapper.append(modifierKey, plus, shortcutKey);
+    if (modifier) wrapper.append(modifierKey, plus);
+    wrapper.append(shortcutKey);
     keys.append(wrapper);
     const text = row.insertCell();
     text.className = 'shortcut-desc';

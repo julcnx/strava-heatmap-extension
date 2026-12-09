@@ -4,7 +4,7 @@
 
 ### `0.17.0` (2026-12-08)
 
-- [iD] Heatmap button next to Point, Line and Area (or Shift + D): draws a new line along the Strava heatmap, or continues a line from its selected end point. Each click close to a trail lands on its middle, and the line from the previous click follows the trail, even where it swings far from the straight line between them. One undo step per click; a click with no heatmap nearby is placed as clicked. Dragging a point of a line drawn this way slides it again on both sides, in the same undo step (#55)
+- [iD] Heatmap button next to Point, Line and Area (or 4): draws a new line along the Strava heatmap. Continue along heatmap in the context menu of a line's end point (or Shift + A) continues that line along it. Each click close to a trail lands on its middle, and the line from the previous click follows the trail, even where it swings far from the straight line between them. One undo step per click; a click with no heatmap nearby is placed as clicked. Dragging a point of a line drawn this way slides it again on both sides, in the same undo step (#55)
 
 ### `0.16.1` (2026-12-04)
 

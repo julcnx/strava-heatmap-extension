@@ -538,6 +538,16 @@ export async function setupSlide(
         '<svg class="icon"><use href="#iD-operation-slide"></use></svg><span class="label">Heatmap</span>';
       button.addEventListener('click', drawAlongHeatmap);
       group.append(button);
+      // iD's Line button, pressed while the Heatmap one waits for its first
+      // click, would see its own mode id ('add-line') and stop instead.
+      group.addEventListener(
+        'click',
+        (event) => {
+          const line = event.target.closest?.('button.add-line');
+          if (line && enterIdLine(line)) event.stopPropagation();
+        },
+        true
+      );
       // The same tooltip as iD's own buttons.
       context
         .container()
@@ -556,6 +566,17 @@ export async function setupSlide(
     button.setAttribute('aria-pressed', String(active));
   }
 
+  // iD's Line mode, from its button, when the Heatmap button's waits for its
+  // first click. True when entered.
+  function enterIdLine(button) {
+    const mode = context.mode();
+    const line = button?.__data__;
+    if (!mode?.stravaSlide || mode.id !== 'add-line' || line?.id !== 'add-line')
+      return false;
+    context.enter(line);
+    return true;
+  }
+
   // Why lines cannot be drawn along the heatmap right now, or false.
   function drawUnavailable() {
     if (!isAuthenticated()) return 'Log into Strava using the extension first.';
@@ -571,8 +592,10 @@ export async function setupSlide(
     // Pressed again before the first click: stop, like iD's own buttons.
     if (mode?.stravaSlide && mode.id === 'add-line')
       return context.enter(window.iD.modeBrowse(context));
+    // From iD's Point, Line or Area before their first click too, as they
+    // switch between themselves.
     if (
-      !['browse', 'select'].includes(mode?.id) ||
+      !['browse', 'select', 'add-point', 'add-line', 'add-area'].includes(mode?.id) ||
       !context.editable() ||
       context.inIntro()
     )
@@ -655,6 +678,17 @@ export async function setupSlide(
     operation();
   }
 
+  // Key 2 (iD's Line) in the same case, before iD's own binding sees it.
+  function lineKeypress(event) {
+    const button = context
+      .container()
+      .node()
+      .querySelector('.top-toolbar .toolbar-item.old-modes button.add-line');
+    if (!context.editable() || !enterIdLine(button)) return;
+    event.preventDefault();
+    event.stopPropagation();
+  }
+
   function drawKeypress(event) {
     if (event.defaultPrevented || event.repeat || event.isComposing) return;
     const target = event.target;
@@ -706,6 +740,7 @@ export async function setupSlide(
     context.keybinding().off(shortcut).on(shortcut, keypress);
     context.keybinding().off(drawShortcut).on(drawShortcut, drawKeypress);
     context.keybinding().off(continueShortcut).on(continueShortcut, continueKeypress);
+    context.keybinding().off('2', true).on('2', lineKeypress, true);
     showHeatmapButton();
     const mode = context.mode();
     if (mode?.id !== 'select' || !mode.operations || wrapped.has(mode)) return;

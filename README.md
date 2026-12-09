@@ -1,6 +1,6 @@
 # Strava Heatmap extension
 
-This browser extension seamlessly integrates the [Strava Global Heatmap](https://www.strava.com/maps/global-heatmap) into popular mapping editors, including the OpenStreetMap [iD editor](https://www.openstreetmap.org/edit?editor=id) and [GPX Studio](https://gpx.studio/app), enhancing your mapping and route analysis capabilities. In iD, [Strava Slide](#strava-slide-id) snaps a roughly drawn line onto the heatmap trail.
+This browser extension seamlessly integrates the [Strava Global Heatmap](https://www.strava.com/maps/global-heatmap) into popular mapping editors, including the OpenStreetMap [iD editor](https://www.openstreetmap.org/edit?editor=id) and [GPX Studio](https://gpx.studio/app), enhancing your mapping and route analysis capabilities. In iD, [Strava Slide](#strava-slide-id) snaps a roughly drawn line onto the heatmap trail, and [drawing along the heatmap](#drawing-along-the-heatmap-id) traces a new line along it click by click.
 
 <img src="./images/screenshot1.png" width="48%"/>&nbsp;<img src="./images/screenshot2.png" width="48%"/>
 
@@ -85,6 +85,21 @@ Feedback and test cases are collected in [#43](https://github.com/julcnx/strava-
 - **Parallel trails:** the heat within a few metres of other mapped roads and paths is ignored, and a section that would detour onto another heat trace is left as drawn. A point drawn closer to a stronger trail than to its own can still snap onto it. Workaround: Undo and slide only the sections around it (select two points: the selected end points stay in place), then fix that part by hand. Next step: snap to the closest trail rather than the strongest.
 - **Tight switchbacks:** where the legs of a tight switchback merge into one band of heat, the heat cannot show the tip, so Slide places it from the band's shape, near the end of the band. It can still land a few metres off. Workaround: slide the line up to the switchback and from it (select two points), or move the tip by hand.
 - **"Slide needs too many tiles":** the box around the line must fit in 16 heatmap tiles (about 4 × 4 km, less at high latitudes), so long or diagonal lines are refused. Workaround: select two points and slide the line in sections.
+
+### Drawing along the heatmap (iD)
+
+Draw a new line straight along the heatmap trail, click by click, instead of drawing it roughly and sliding it.
+
+1. Log into Strava with the extension and enable a Strava heatmap overlay.
+2. Click **Heatmap** next to Point, Line and Area, or press **4**.
+3. Click along the trail. A click close to the heat (about 50 pixels on screen) lands on the middle of the trail, and the line from the previous click follows the trail, even where it bends far from the straight line between the two clicks. A click with no heat nearby is placed where you clicked.
+4. Finish as with iD's Line: click the last point again, or press **Enter** or **Esc**. **Backspace** removes the last click.
+
+To extend an existing line along the heatmap, select its end point, then press **Shift + A** or right-click it and choose **Continue along heatmap**.
+
+Each click is one Undo step. Until you reload the page, dragging a point of a line you drew this way slides the line again on both sides of it, in the same Undo step. Lines already on the map are only changed by Slide (**Shift + S**).
+
+If several Strava overlays are enabled, the first one in the list is followed.
 
 The extension's shortcuts are also listed in iD's keyboard shortcuts panel (**?**).
 

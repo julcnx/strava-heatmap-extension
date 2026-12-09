@@ -1,4 +1,4 @@
-This browser extension seamlessly integrates the Strava Global Heatmap into popular mapping editors, including the OpenStreetMap iD editor and GPX Studio, enhancing your mapping and route analysis capabilities. In iD, Strava Slide snaps a roughly drawn line onto the heatmap trail.
+This browser extension seamlessly integrates the Strava Global Heatmap into popular mapping editors, including the OpenStreetMap iD editor and GPX Studio, enhancing your mapping and route analysis capabilities. In iD, Strava Slide snaps a roughly drawn line onto the heatmap trail, and the Heatmap button draws new lines along it.
 
 === Installation ===
 
@@ -37,6 +37,16 @@ Snap a roughly drawn line onto the heatmap trail:
 
 Tagged nodes (gates, fords…), relation members and the ends of a partly selected way stay in place. Parts without a usable heatmap trail are left as drawn.
 Demo and known limits: https://github.com/julcnx/strava-heatmap-extension#strava-slide-id
+
+=== Drawing along the heatmap (iD editor) ===
+
+Draw a new line along the heatmap trail, click by click:
+
+1. Click Heatmap next to Point, Line and Area, or press 4.
+2. Click along the trail: each click close to the heat lands on the middle of the trail, and the line between clicks follows it. A click with no heat nearby is placed where you clicked.
+3. Finish as with iD's Line (Enter or Esc). Each click is one Undo step.
+
+To extend an existing line, select its end point and press Shift + A, or right-click it and choose Continue along heatmap.
 
 === GPX.studio editor ===
 

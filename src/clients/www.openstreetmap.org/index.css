@@ -209,8 +209,18 @@ body {
   color: #ff7a6b;
 }
 
-/* The pending segment while drawing along the heatmap (slide/draw.js), in
-   the colour of the line being drawn (DRAW_COLOR there) */
+/* The line being drawn along the heatmap (slide/draw.js), over its tag
+   style, and its pending segment: cyan stands out from the heat band */
+path.line.casing.strava-drawing {
+  stroke: #000 !important;
+  stroke-width: 5 !important;
+  stroke-opacity: 0.6 !important;
+}
+path.line.stroke.strava-drawing {
+  stroke: #00e5ff !important;
+  stroke-width: 3 !important;
+  stroke-opacity: 1 !important;
+}
 .strava-draw-preview line {
   stroke: #00e5ff;
   stroke-width: 3;

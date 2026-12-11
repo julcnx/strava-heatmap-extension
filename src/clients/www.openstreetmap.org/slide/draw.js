@@ -210,9 +210,6 @@ export async function reslideAfterDrag(context, nodeID, { source, notify }) {
   }, context.history().undoAnnotation());
 }
 
-// Colour of the line being drawn and of its pending segment (index.css).
-const DRAW_COLOR = '#00e5ff';
-
 const NO_HEAT =
   'No heatmap trail near this click: point not added. Off the heatmap, use Line or Continue (A).';
 
@@ -441,31 +438,31 @@ export function modeSlideDraw(context, { wayID, isNew, prefix, source, notify })
   }
 
   // The line being drawn stands out from the heat band under it: iD's white
-  // untagged line is hard to see on a bright heatmap. iD gives each way's
-  // paths its id as a class.
-  const style = document.createElement('style');
-  // !important: the way's tags may bring their own colour and width.
-  style.textContent = `
-    path.line.casing.${wayID} {
-      stroke: #000 !important; stroke-width: 5 !important; stroke-opacity: 0.6 !important;
-    }
-    path.line.stroke.${wayID} {
-      stroke: ${DRAW_COLOR} !important; stroke-width: 3 !important; stroke-opacity: 1 !important;
-    }`;
+  // untagged line is hard to see on a bright heatmap. Its paths (iD gives
+  // them the way's id as a class) get .strava-drawing, styled in index.css:
+  // the page's CSP blocks a <style> of our own. iD recreates a way's paths
+  // when it changes, so this runs after every redraw.
+  function markLine(on = true) {
+    context.surface().selectAll(`path.line.${wayID}`).classed('strava-drawing', on);
+  }
+  function redrawn() {
+    markLine();
+    drawPreview();
+  }
 
   mode.enter = () => {
     active = true;
-    document.head.append(style);
     context.map().dblclickZoomEnable(false);
     context.install(behavior);
     context.history().on('undone.strava-slide-draw', undone);
     context.surface().on('pointermove.strava-slide-draw', movePreview);
-    context.map().on('drawn.strava-slide-draw', drawPreview);
+    context.map().on('drawn.strava-slide-draw', redrawn);
+    markLine();
   };
 
   mode.exit = () => {
     active = false;
-    style.remove();
+    markLine(false);
     controller.abort();
     queue.length = 0;
     context.uninstall(behavior);

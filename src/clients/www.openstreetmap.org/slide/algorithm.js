@@ -1010,6 +1010,40 @@ export function snapToHeat(loc, raster, radiusMeters = CLICK_SNAP_METERS) {
   return unproject([x + 0.5, y + 0.5], raster.zoom);
 }
 
+// Slide drawing mode (#55): the longest stretch of `line` (locations) with no
+// heat under it or next to it, in metres. A section crossing dark ground is
+// not following a trail.
+export function longestDarkMeters(line, raster) {
+  const lit = (x, y) => {
+    for (let dy = -1; dy <= 1; dy++)
+      for (let dx = -1; dx <= 1; dx++) {
+        const px = x + dx - raster.x,
+          py = y + dy - raster.y;
+        if (px < 0 || py < 0 || px >= raster.width || py >= raster.height) continue;
+        const i = py * raster.width + px;
+        if (raster.coverage[i] && raster.density[i] >= CLICK_MIN_HEAT) return true;
+      }
+    return false;
+  };
+  let longest = 0,
+    run = 0;
+  for (let i = 1; i < line.length; i++) {
+    const a = project(line[i - 1], raster.zoom),
+      b = project(line[i], raster.zoom);
+    const steps = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1])));
+    const stepMeters =
+      (Math.hypot(b[0] - a[0], b[1] - a[1]) / steps) *
+      metersPerPixel(line[i][1], raster.zoom);
+    for (let k = 1; k <= steps; k++) {
+      const x = Math.floor(a[0] + ((b[0] - a[0]) * k) / steps),
+        y = Math.floor(a[1] + ((b[1] - a[1]) * k) / steps);
+      run = lit(x, y) ? 0 : run + stepMeters;
+      longest = Math.max(longest, run);
+    }
+  }
+  return longest;
+}
+
 // By @tjasz, from the CalTopo fork (snap-network.js), for Slide drawing mode (#55).
 // With no drawn line to constrain a corridor, all targets can share one
 // shortest-path tree on Slide's tracking surface and trapezoidal heat costs.

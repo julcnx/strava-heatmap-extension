@@ -20,6 +20,7 @@ import {
   slideLineTwice,
   slidePaths,
   snapToHeat,
+  longestDarkMeters,
   unproject,
 } from './algorithm.js';
 import { createSlideAction, getSlideSelection } from './action.js';
@@ -102,10 +103,16 @@ async function routeAlongHeat(ends, heat, signal) {
   return line;
 }
 
+// A section crossing more dark ground than this is not following a trail
+// (lab, sections between clicks 150 m apart: 2 of 448 slid or routed ones
+// over 40 m, at most 63 m; a click across to another trail, hundreds).
+const MAX_DARK_METERS = 50;
+
 // The graph with the section of `wayID` between nodes `a` and `b` replaced by
 // a slid one: only its two ends stay, the points between are slid anew. Throws
-// SLIDE_NO_SIGNAL when there is no heatmap trail; null when Slide cannot
-// select that section.
+// SLIDE_NO_SIGNAL when there is no heatmap trail between them, or when the
+// slid section crosses over MAX_DARK_METERS without heat; null when Slide
+// cannot select that section.
 async function slideSection(context, graph, wayID, a, b, { source, signal, heat }) {
   const selection = getSlideSelection(graph, [a, b]);
   if (!selection || selection.way.id !== wayID) return null;
@@ -121,13 +128,21 @@ async function slideSection(context, graph, wayID, a, b, { source, signal, heat 
       signal,
     });
   let line = ends;
+  let raster = heat;
   let result;
   try {
     result = await slide(ends, heat);
   } catch (error) {
     if (error.code !== 'SLIDE_NO_SIGNAL') throw error;
     line = await routeAlongHeat(ends, heat, signal);
-    result = await slide(line, await heatRaster(line, source, signal));
+    raster = await heatRaster(line, source, signal);
+    result = await slide(line, raster);
+  }
+  const slid = result.map((p) => p.loc);
+  if (longestDarkMeters(slid, raster) > MAX_DARK_METERS) {
+    const error = new Error('The section crosses ground with no heatmap.');
+    error.code = 'SLIDE_NO_SIGNAL';
+    throw error;
   }
   // Only the two ends are graph nodes: the selection's first and last. The
   // old points between go, and so do the route's own vertices.
@@ -210,6 +225,8 @@ export async function reslideAfterDrag(context, nodeID, { source, notify }) {
   }, context.history().undoAnnotation());
 }
 
+const NO_TRAIL =
+  'No heatmap trail from the previous point to this click: point not added. Click along the trail, or use Line or Continue (A) off the heatmap.';
 const NO_HEAT =
   'No heatmap trail near this click: point not added. Off the heatmap, use Line or Continue (A).';
 
@@ -375,9 +392,9 @@ export function modeSlideDraw(context, { wayID, isNew, prefix, source, notify })
     const closing = way.nodes.includes(node.id);
     actions.push(iD.actionAddVertex(wayID, node.id, prefix ? 0 : undefined));
     const after = actions.reduce((g, action) => action(g), graph);
-    clickPoints.add(previous.id).add(node.id);
 
-    // Slide the section from the previous click, in the same undo step.
+    // Slide the section from the previous click, in the same undo step. With
+    // no trail to follow, the click adds nothing, as off the heat.
     let final = after;
     if (!closing) {
       try {
@@ -389,14 +406,17 @@ export function modeSlideDraw(context, { wayID, isNew, prefix, source, notify })
           })) || after;
       } catch (error) {
         if (error.name === 'AbortError') throw error;
-        if (error.code !== 'SLIDE_NO_SIGNAL')
+        if (error.code !== 'SLIDE_NO_SIGNAL') {
           console.warn('[StravaHeatmapExt] Slide drawing:', error);
-        notify('No heatmap trail between these points: drawn straight.');
+          return notify(error.message || NO_TRAIL);
+        }
+        return notify(NO_TRAIL);
       }
     }
     // One undo step per click. Everything was computed from `graph`: apply it
     // only if nothing changed meanwhile.
     if (!active || context.graph() !== graph) return;
+    clickPoints.add(previous.id).add(node.id);
     context.perform(function actionSlideDraw() {
       return final;
     }, ANNOTATION);

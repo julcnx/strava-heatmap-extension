@@ -564,6 +564,10 @@ export async function setupSlide(
     const active = context.mode()?.button === 'heatmap';
     button.classList.toggle('active', active);
     button.setAttribute('aria-pressed', String(active));
+    // Greyed out with iD's own buttons, e.g. while the OSM data is hidden.
+    const disabled = !context.editable();
+    button.classList.toggle('disabled', disabled);
+    button.setAttribute('aria-disabled', String(disabled));
   }
 
   // iD's Line mode, from its button, when the Heatmap button's waits for its
@@ -784,5 +788,7 @@ export async function setupSlide(
     true
   );
   context.on('enter.strava-slide', attach);
+  // Hiding or showing the OSM data redraws the map without changing mode.
+  context.map().on('drawn.strava-heatmap-button', showHeatmapButton);
   attach();
 }

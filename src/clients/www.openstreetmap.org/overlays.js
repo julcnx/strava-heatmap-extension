@@ -30,6 +30,9 @@ export function bindOverlaysShortcuts(context) {
     if (!mode || !mode.id.startsWith('draw-')) {
       const osmLayer = context.layers().layer('osm');
       osmLayer.enabled(!osmLayer.enabled());
+      // As iD's own toggle: no adding a feature (Point, Line, Heatmap…) on
+      // hidden data.
+      if (!osmLayer.enabled()) context.enter(iD.modeBrowse(context));
     }
   });
 

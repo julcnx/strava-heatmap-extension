@@ -444,9 +444,14 @@ export function modeSlideDraw(context, { wayID, isNew, prefix, source, notify })
   // untagged line is hard to see on a bright heatmap. iD gives each way's
   // paths its id as a class.
   const style = document.createElement('style');
+  // !important: the way's tags may bring their own colour and width.
   style.textContent = `
-    .ideditor path.line.casing.${wayID} { stroke: #000; stroke-width: 5; stroke-opacity: 0.6; }
-    .ideditor path.line.stroke.${wayID} { stroke: ${DRAW_COLOR}; stroke-width: 3; }`;
+    path.line.casing.${wayID} {
+      stroke: #000 !important; stroke-width: 5 !important; stroke-opacity: 0.6 !important;
+    }
+    path.line.stroke.${wayID} {
+      stroke: ${DRAW_COLOR} !important; stroke-width: 3 !important; stroke-opacity: 1 !important;
+    }`;
 
   mode.enter = () => {
     active = true;

@@ -209,10 +209,10 @@ body {
   color: #ff7a6b;
 }
 
-/* The pending segment while drawing along the heatmap (slide/draw.js), like
-   iD's own while drawing a line */
+/* The pending segment while drawing along the heatmap (slide/draw.js), in
+   the colour of the line being drawn (DRAW_COLOR there) */
 .strava-draw-preview line {
-  stroke: #fff;
-  stroke-width: 2;
+  stroke: #00e5ff;
+  stroke-width: 3;
   pointer-events: none;
 }

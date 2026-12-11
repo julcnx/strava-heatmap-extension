@@ -210,6 +210,9 @@ export async function reslideAfterDrag(context, nodeID, { source, notify }) {
   }, context.history().undoAnnotation());
 }
 
+// Colour of the line being drawn and of its pending segment (index.css).
+const DRAW_COLOR = '#00e5ff';
+
 const NO_HEAT =
   'No heatmap trail near this click: point not added. Off the heatmap, use Line or Continue (A).';
 
@@ -437,8 +440,17 @@ export function modeSlideDraw(context, { wayID, isNew, prefix, source, notify })
       exitTo(iD.modeSelect(context, [wayID]));
   }
 
+  // The line being drawn stands out from the heat band under it: iD's white
+  // untagged line is hard to see on a bright heatmap. iD gives each way's
+  // paths its id as a class.
+  const style = document.createElement('style');
+  style.textContent = `
+    .ideditor path.line.casing.${wayID} { stroke: #000; stroke-width: 5; stroke-opacity: 0.6; }
+    .ideditor path.line.stroke.${wayID} { stroke: ${DRAW_COLOR}; stroke-width: 3; }`;
+
   mode.enter = () => {
     active = true;
+    document.head.append(style);
     context.map().dblclickZoomEnable(false);
     context.install(behavior);
     context.history().on('undone.strava-slide-draw', undone);
@@ -448,6 +460,7 @@ export function modeSlideDraw(context, { wayID, isNew, prefix, source, notify })
 
   mode.exit = () => {
     active = false;
+    style.remove();
     controller.abort();
     queue.length = 0;
     context.uninstall(behavior);

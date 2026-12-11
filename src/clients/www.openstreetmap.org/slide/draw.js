@@ -45,6 +45,18 @@ function timed(step, started) {
   if (timing) timing[step] = Math.round((timing[step] || 0) + now() - started);
 }
 
+// While the pointer rests, the tiles a click there would need start loading,
+// so they are usually ready when it clicks (they are kept in keptTiles).
+// Errors are left for the click itself to report.
+let aheadTimer;
+function loadAhead(locations, source, signal) {
+  clearTimeout(aheadTimer);
+  aheadTimer = setTimeout(() => {
+    if (signal.aborted) return;
+    loadSlideTiles(locations, source, signal, undefined, keptTiles).catch(() => {});
+  }, 250);
+}
+
 // Heat raster around these points.
 async function heatRaster(locations, source, signal) {
   let started = now();
@@ -305,9 +317,19 @@ export function modeSlideAdd(context, { source, notify }) {
       );
     })
     .on('startFromNode', (node) => start((way) => iD.actionAddVertex(way.id, node.id)));
-  mode.enter = () => context.install(behavior);
+  const ahead = (event) =>
+    loadAhead(
+      [context.projection.invert(context.map().mouse(event))],
+      source,
+      controller.signal
+    );
+  mode.enter = () => {
+    context.install(behavior);
+    context.surface().on('pointermove.strava-slide-add', ahead);
+  };
   mode.exit = () => {
     controller.abort();
+    context.surface().on('pointermove.strava-slide-add', null);
     context.uninstall(behavior);
   };
   return mode;
@@ -420,6 +442,9 @@ export function modeSlideDraw(context, { wayID, isNew, prefix, source, notify })
   function movePreview(event) {
     pointer = context.projection.invert(context.map().mouse(event));
     drawPreview();
+    const way = context.hasEntity(wayID);
+    const from = way && context.hasEntity(end(way));
+    if (from) loadAhead([from.loc, pointer], source, signal);
   }
 
   async function add(click) {

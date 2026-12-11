@@ -48,8 +48,9 @@ async function decodeTile(blob, z, x, y, signal) {
 // Download every tile around `locations` and return { tiles, bounds, zoom }.
 // `bounds` is the padded pixel area from lineBounds(); it is passed on to the
 // raster builder so downloaded tiles and raster share one coordinate system.
-// `keep` (drawing mode only, see draw.js): a Map of decoded tiles by URL that
-// outlives this call, so the next click reuses them; Slide passes none.
+// `keep` (drawing mode only, see draw.js): a Map of tile requests by URL that
+// outlives this call, so the next click (or a load ahead of it) shares them;
+// Slide passes none. Failed requests leave it.
 export async function loadSlideTiles(locations, source, signal, onProgress, keep) {
   const zoom = SLIDE_ZOOM;
   // Pad the line's bounding box by the widest search radius plus the contrast
@@ -80,26 +81,29 @@ export async function loadSlideTiles(locations, source, signal, onProgress, keep
   const load = (z, x, y) => {
     const key = `${z}/${x}/${y}`;
     if (keep && !cache.has(key)) {
-      // Only finished tiles are kept: a request still running belongs to
-      // the call (and abort signal) that started it.
       const url = slideTileURL(source, x, y, z);
-      if (keep.has(url)) {
-        const tile = keep.get(url);
+      const kept = keep.get(url);
+      if (kept) {
         keep.delete(url);
-        keep.set(url, tile); // most recently used last
-        cache.set(key, Promise.resolve(tile));
-      } else {
+        keep.set(url, kept); // most recently used last
+        // A request started by a call that was then cancelled (drawing
+        // ended) fails with AbortError: this call loads the tile itself.
         cache.set(
           key,
-          fetchTile(z, x, y).then((tile) => {
-            keep.set(url, tile);
-            for (const old of keep.keys()) {
-              if (keep.size <= KEEP_TILES) break;
-              keep.delete(old);
-            }
-            return tile;
+          kept.catch((error) => {
+            if (error.name !== 'AbortError' || signal.aborted) throw error;
+            return fetchTile(z, x, y);
           })
         );
+      } else {
+        const request = fetchTile(z, x, y);
+        keep.set(url, request);
+        request.catch(() => keep.get(url) === request && keep.delete(url));
+        for (const old of keep.keys()) {
+          if (keep.size <= KEEP_TILES) break;
+          keep.delete(old);
+        }
+        cache.set(key, request);
       }
     }
     if (!cache.has(key)) cache.set(key, fetchTile(z, x, y));

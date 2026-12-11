@@ -6,12 +6,12 @@
  * a new line slides the sections on both sides again (reslideAfterDrag).
  *
  * Clicks on an existing node or way keep iD's snapping. A click with no heat
- * nearby is placed as clicked, with a straight section, like iD's normal
- * drawing. Built from iD's public pieces (behaviorDraw for clicks and keys,
+ * nearby adds nothing (NO_HEAT): this mode follows the heatmap, and iD's Line
+ * and Continue draw anywhere else. Built from iD's public pieces (behaviorDraw for clicks and keys,
  * actions, modes): iD's own draw mode cannot be extended, because it keeps a
  * temporary edit that it drops when the line is finished.
  *
- * Not yet: a preview line following the pointer, self-intersection checks,
+ * Not yet: self-intersection checks,
  * choosing between several enabled heatmaps (the first one is followed).
  */
 import {
@@ -210,11 +210,18 @@ export async function reslideAfterDrag(context, nodeID, { source, notify }) {
   }, context.history().undoAnnotation());
 }
 
+const NO_HEAT =
+  'No heatmap trail near this click: point not added. Off the heatmap, use Line or Continue (A).';
+
 // Waits for a new line's first click, like iD's Line button (behaviorAddWay:
 // on empty ground, on a way or on a node), then draws it with modeSlideDraw.
+// On empty ground the first point goes onto the heat, and with no heat near
+// the click no line starts.
 export function modeSlideAdd(context, { source, notify }) {
   const iD = window.iD;
   const mode = { id: 'add-line', button: 'heatmap', stravaSlide: true };
+  const controller = new AbortController();
+  let starting = false;
   function start(...actions) {
     const way = new iD.osmWay({});
     context.perform(iD.actionAddEntity(way), ...actions.map((action) => action(way)));
@@ -222,12 +229,25 @@ export function modeSlideAdd(context, { source, notify }) {
   }
   const behavior = iD
     .behaviorAddWay(context)
-    .on('start', (loc) => {
-      const node = new iD.osmNode({ loc });
-      start(
-        () => iD.actionAddEntity(node),
-        (way) => iD.actionAddVertex(way.id, node.id)
-      );
+    .on('start', async (loc) => {
+      if (starting) return;
+      starting = true;
+      try {
+        const heat = await heatRaster([loc], source, controller.signal);
+        const snapped = snapToHeat(loc, heat, snapMeters(context, loc));
+        if (controller.signal.aborted) return;
+        if (!snapped) return notify(NO_HEAT);
+        const node = new iD.osmNode({ loc: snapped });
+        start(
+          () => iD.actionAddEntity(node),
+          (way) => iD.actionAddVertex(way.id, node.id)
+        );
+      } catch (error) {
+        if (error.name !== 'AbortError')
+          notify(error.message || 'Could not load the heatmap here.');
+      } finally {
+        starting = false;
+      }
     })
     .on('startFromWay', (loc, edge) => {
       const node = new iD.osmNode({ loc });
@@ -239,7 +259,10 @@ export function modeSlideAdd(context, { source, notify }) {
     })
     .on('startFromNode', (node) => start((way) => iD.actionAddVertex(way.id, node.id)));
   mode.enter = () => context.install(behavior);
-  mode.exit = () => context.uninstall(behavior);
+  mode.exit = () => {
+    controller.abort();
+    context.uninstall(behavior);
+  };
   return mode;
 }
 
@@ -278,7 +301,7 @@ export function modeSlideDraw(context, { wayID, isNew, prefix, source, notify })
     try {
       while (queue.length && active) {
         const click = queue.shift();
-        await (click.first ? snapFirst() : add(click));
+        await add(click);
       }
     } catch (error) {
       queue.length = 0;
@@ -323,19 +346,6 @@ export function modeSlideDraw(context, { wayID, isNew, prefix, source, notify })
     drawPreview();
   }
 
-  // A new line's first point, placed by iD where it was clicked, goes onto the
-  // heat too, in the edit that created it. Not when it is on another feature.
-  async function snapFirst() {
-    const graph = context.graph();
-    const node = graph.entity(end(graph.entity(wayID)));
-    if (Object.keys(node.tags).length || graph.parentWays(node).length !== 1) return;
-    const heat = await heatRaster([node.loc], source, signal);
-    const snapped = snapToHeat(node.loc, heat, snapMeters(context, node.loc));
-    if (!snapped) return notify('No heatmap here: point placed as clicked.');
-    if (!active || context.graph() !== graph) return;
-    context.replace(iD.actionMoveNode(node.id, snapped));
-  }
-
   async function add(click) {
     const graph = context.graph();
     const way = graph.hasEntity(wayID);
@@ -345,15 +355,11 @@ export function modeSlideDraw(context, { wayID, isNew, prefix, source, notify })
     const previous = graph.entity(end(way));
     let loc = click.node?.loc || click.loc;
     let heat;
-    let noHeat = false;
     if (!click.node && !click.edge) {
       heat = await heatRaster([previous.loc, loc], source, signal);
       const snapped = snapToHeat(loc, heat, snapMeters(context, loc));
-      if (snapped) loc = snapped;
-      else {
-        noHeat = true;
-        notify('No heatmap here: point placed as clicked.');
-      }
+      if (!snapped) return notify(NO_HEAT);
+      loc = snapped;
     }
     if (!active || context.graph() !== graph) return;
 
@@ -385,7 +391,7 @@ export function modeSlideDraw(context, { wayID, isNew, prefix, source, notify })
         if (error.name === 'AbortError') throw error;
         if (error.code !== 'SLIDE_NO_SIGNAL')
           console.warn('[StravaHeatmapExt] Slide drawing:', error);
-        if (!noHeat) notify('No heatmap trail between these points: drawn straight.');
+        notify('No heatmap trail between these points: drawn straight.');
       }
     }
     // One undo step per click. Everything was computed from `graph`: apply it
@@ -413,7 +419,7 @@ export function modeSlideDraw(context, { wayID, isNew, prefix, source, notify })
   }
 
   // Back to before drawing: a new line goes entirely, with the edit that
-  // started it (and its first point moved onto the heat).
+  // started it.
   function cancel() {
     active = false;
     context.pauseChangeDispatch();
@@ -438,7 +444,6 @@ export function modeSlideDraw(context, { wayID, isNew, prefix, source, notify })
     context.history().on('undone.strava-slide-draw', undone);
     context.surface().on('pointermove.strava-slide-draw', movePreview);
     context.map().on('drawn.strava-slide-draw', drawPreview);
-    if (isNew) enqueue({ first: true });
   };
 
   mode.exit = () => {

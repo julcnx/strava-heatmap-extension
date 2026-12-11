@@ -92,7 +92,7 @@ Draw a new line straight along the heatmap trail, click by click, instead of dra
 
 1. Log into Strava with the extension and enable a Strava heatmap overlay.
 2. Click **Heatmap** next to Point, Line and Area, or press **4**.
-3. Click along the trail. A click close to the heat (about 50 pixels on screen) lands on the middle of the trail, and the line from the previous click follows the trail, even where it bends far from the straight line between the two clicks. A click with no heat nearby is placed where you clicked.
+3. Click along the trail. A click close to the heat (about 50 pixels on screen) lands on the middle of the trail, and the line from the previous click follows the trail, even where it bends far from the straight line between the two clicks. A click with no heat nearby adds no point and shows a message: to map a path with no heat, use iD's **Line**, or **Continue** (A). Clicks on an existing point or line always count.
 4. Finish as with iD's Line: click the last point again, or press **Enter** or **Esc**. **Backspace** removes the last click.
 
 To extend an existing line along the heatmap, select its end point, then press **Shift + A** or right-click it and choose **Continue along heatmap**.

@@ -437,32 +437,17 @@ export function modeSlideDraw(context, { wayID, isNew, prefix, source, notify })
       exitTo(iD.modeSelect(context, [wayID]));
   }
 
-  // The line being drawn stands out from the heat band under it: iD's white
-  // untagged line is hard to see on a bright heatmap. Its paths (iD gives
-  // them the way's id as a class) get .strava-drawing, styled in index.css:
-  // the page's CSP blocks a <style> of our own. iD recreates a way's paths
-  // when it changes, so this runs after every redraw.
-  function markLine(on = true) {
-    context.surface().selectAll(`path.line.${wayID}`).classed('strava-drawing', on);
-  }
-  function redrawn() {
-    markLine();
-    drawPreview();
-  }
-
   mode.enter = () => {
     active = true;
     context.map().dblclickZoomEnable(false);
     context.install(behavior);
     context.history().on('undone.strava-slide-draw', undone);
     context.surface().on('pointermove.strava-slide-draw', movePreview);
-    context.map().on('drawn.strava-slide-draw', redrawn);
-    markLine();
+    context.map().on('drawn.strava-slide-draw', drawPreview);
   };
 
   mode.exit = () => {
     active = false;
-    markLine(false);
     controller.abort();
     queue.length = 0;
     context.uninstall(behavior);

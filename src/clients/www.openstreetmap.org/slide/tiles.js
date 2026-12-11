@@ -16,6 +16,8 @@ import { lineBounds, metersPerPixel, SLIDE_DEFAULTS } from './algorithm.js';
 import { decodeHeatmapPNG } from './png.js';
 
 export const SLIDE_ZOOM = 15;
+// Decoded tiles drawing keeps between clicks (about 1 MB each).
+const KEEP_TILES = 32;
 
 // Ask the enabled heatmap overlay for a tile URL and sanity-check it. We must
 // keep BOTH the selected activity (e.g. "run") and the selected palette, and
@@ -46,7 +48,9 @@ async function decodeTile(blob, z, x, y, signal) {
 // Download every tile around `locations` and return { tiles, bounds, zoom }.
 // `bounds` is the padded pixel area from lineBounds(); it is passed on to the
 // raster builder so downloaded tiles and raster share one coordinate system.
-export async function loadSlideTiles(locations, source, signal, onProgress) {
+// `keep` (drawing mode only, see draw.js): a Map of decoded tiles by URL that
+// outlives this call, so the next click reuses them; Slide passes none.
+export async function loadSlideTiles(locations, source, signal, onProgress, keep) {
   const zoom = SLIDE_ZOOM;
   // Pad the line's bounding box by the widest search radius plus the contrast
   // neighbourhood: adaptive widening in the algorithm is only useful when the
@@ -75,54 +79,75 @@ export async function loadSlideTiles(locations, source, signal, onProgress) {
   const cache = new Map();
   const load = (z, x, y) => {
     const key = `${z}/${x}/${y}`;
-    if (!cache.has(key))
-      cache.set(
-        key,
-        (async () => {
-          // Each tile gets its own controller so a 20 s timeout cancels just
-          // that slow request, while the outer signal cancels the whole batch
-          // when the user hits Cancel.
-          const controller = new AbortController();
-          const abort = () => controller.abort();
-          signal.addEventListener('abort', abort, { once: true });
-          if (signal.aborted) controller.abort();
-          const timeout = setTimeout(abort, 20000);
-          try {
-            const response = await fetch(slideTileURL(source, x, y, z), {
-              signal: controller.signal,
-              credentials: 'omit',
-            });
-            if ((response.status === 404 || response.status === 410) && z === zoom) {
-              // No tile at this zoom (Strava has no data there): fall back to
-              // the parent tile — half the resolution, four times the area.
-              // createHeatmapRaster() knows how to scale parent tiles up so
-              // they still land on the right geographic position.
-              return await load(z - 1, Math.floor(x / 2), Math.floor(y / 2));
+    if (keep && !cache.has(key)) {
+      // Only finished tiles are kept: a request still running belongs to
+      // the call (and abort signal) that started it.
+      const url = slideTileURL(source, x, y, z);
+      if (keep.has(url)) {
+        const tile = keep.get(url);
+        keep.delete(url);
+        keep.set(url, tile); // most recently used last
+        cache.set(key, Promise.resolve(tile));
+      } else {
+        cache.set(
+          key,
+          fetchTile(z, x, y).then((tile) => {
+            keep.set(url, tile);
+            for (const old of keep.keys()) {
+              if (keep.size <= KEEP_TILES) break;
+              keep.delete(old);
             }
-            // A missing child AND parent is an actual coverage hole, not an
-            // authentication failure. Keep the remaining tiles usable (the
-            // widened buffer may include empty areas). The tracing algorithm
-            // never invents heat or crosses these missing pixels.
-            if (response.status === 404 || response.status === 410) return null;
-            if (response.status === 401 || response.status === 403) {
-              throw new Error('Strava access expired. Log in again using the extension.');
-            }
-            if (!response.ok)
-              throw new Error(`Could not load a heatmap tile (HTTP ${response.status}).`);
-            return await decodeTile(await response.blob(), z, x, y, controller.signal);
-          } catch (error) {
-            if (error.name === 'AbortError' && !signal.aborted) {
-              throw new Error('Heatmap request timed out. Please try again.');
-            }
-            throw error;
-          } finally {
-            clearTimeout(timeout);
-            signal.removeEventListener('abort', abort);
-          }
-        })()
-      );
+            return tile;
+          })
+        );
+      }
+    }
+    if (!cache.has(key)) cache.set(key, fetchTile(z, x, y));
     return cache.get(key);
   };
+  // One tile, decoded; null where Strava has none.
+  async function fetchTile(z, x, y) {
+    // Each tile gets its own controller so a 20 s timeout cancels just
+    // that slow request, while the outer signal cancels the whole batch
+    // when the user hits Cancel.
+    const controller = new AbortController();
+    const abort = () => controller.abort();
+    signal.addEventListener('abort', abort, { once: true });
+    if (signal.aborted) controller.abort();
+    const timeout = setTimeout(abort, 20000);
+    try {
+      const response = await fetch(slideTileURL(source, x, y, z), {
+        signal: controller.signal,
+        credentials: 'omit',
+      });
+      if ((response.status === 404 || response.status === 410) && z === zoom) {
+        // No tile at this zoom (Strava has no data there): fall back to
+        // the parent tile — half the resolution, four times the area.
+        // createHeatmapRaster() knows how to scale parent tiles up so
+        // they still land on the right geographic position.
+        return await load(z - 1, Math.floor(x / 2), Math.floor(y / 2));
+      }
+      // A missing child AND parent is an actual coverage hole, not an
+      // authentication failure. Keep the remaining tiles usable (the
+      // widened buffer may include empty areas). The tracing algorithm
+      // never invents heat or crosses these missing pixels.
+      if (response.status === 404 || response.status === 410) return null;
+      if (response.status === 401 || response.status === 403) {
+        throw new Error('Strava access expired. Log in again using the extension.');
+      }
+      if (!response.ok)
+        throw new Error(`Could not load a heatmap tile (HTTP ${response.status}).`);
+      return await decodeTile(await response.blob(), z, x, y, controller.signal);
+    } catch (error) {
+      if (error.name === 'AbortError' && !signal.aborted) {
+        throw new Error('Heatmap request timed out. Please try again.');
+      }
+      throw error;
+    } finally {
+      clearTimeout(timeout);
+      signal.removeEventListener('abort', abort);
+    }
+  }
   // Request all tiles in parallel and report progress per completed tile.
   let done = 0;
   const requests = [];

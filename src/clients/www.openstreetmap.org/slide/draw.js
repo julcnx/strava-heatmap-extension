@@ -34,10 +34,26 @@ const clickPoints = new Set();
 // Lines drawn here: only those slide again after a drag.
 const drawnWays = new Set();
 
+// Decoded heatmap tiles, kept between clicks and lines (see loadSlideTiles).
+const keptTiles = new Map();
+
+// Where a click's time goes, logged to the console after each click:
+// { tiles, raster, slide, route } in ms.
+let timing = null;
+const now = () => performance.now();
+function timed(step, started) {
+  if (timing) timing[step] = Math.round((timing[step] || 0) + now() - started);
+}
+
 // Heat raster around these points.
 async function heatRaster(locations, source, signal) {
-  const loaded = await loadSlideTiles(locations, source, signal);
-  return createHeatmapRaster(loaded.tiles, loaded.zoom, loaded.bounds);
+  let started = now();
+  const loaded = await loadSlideTiles(locations, source, signal, undefined, keptTiles);
+  timed('tiles', started);
+  started = now();
+  const raster = createHeatmapRaster(loaded.tiles, loaded.zoom, loaded.bounds);
+  timed('raster', started);
+  return raster;
 }
 
 // Other mapped roads and paths near the section: their heat is theirs.
@@ -130,13 +146,20 @@ async function slideSection(context, graph, wayID, a, b, { source, signal, heat 
   let line = ends;
   let raster = heat;
   let result;
+  let started = now();
   try {
     result = await slide(ends, heat);
+    timed('slide', started);
   } catch (error) {
+    timed('slide', started);
     if (error.code !== 'SLIDE_NO_SIGNAL') throw error;
+    started = now();
     line = await routeAlongHeat(ends, heat, signal);
+    timed('route', started);
     raster = await heatRaster(line, source, signal);
+    started = now();
     result = await slide(line, raster);
+    timed('slide', started);
   }
   const slid = result.map((p) => p.loc);
   if (longestDarkMeters(slid, raster) > MAX_DARK_METERS) {
@@ -249,6 +272,8 @@ export function modeSlideAdd(context, { source, notify }) {
     .on('start', async (loc) => {
       if (starting) return;
       starting = true;
+      timing = {};
+      const started = now();
       try {
         const heat = await heatRaster([loc], source, controller.signal);
         const snapped = snapToHeat(loc, heat, snapMeters(context, loc));
@@ -263,6 +288,11 @@ export function modeSlideAdd(context, { source, notify }) {
         if (error.name !== 'AbortError')
           notify(error.message || 'Could not load the heatmap here.');
       } finally {
+        console.info('[StravaHeatmapExt] Heatmap drawing first click (ms):', {
+          total: Math.round(now() - started),
+          ...timing,
+        });
+        timing = null;
         starting = false;
       }
     })
@@ -308,8 +338,13 @@ export function modeSlideDraw(context, { wayID, isNew, prefix, source, notify })
     .on('cancel', cancel)
     .on('finish', finish);
 
+  // The click being worked on: with those waiting in `queue`, marked on the
+  // map until its point is added (or refused), so a click shows at once.
+  let current = null;
+
   function enqueue(click) {
     queue.push(click);
+    drawPreview();
     if (!running) run();
   }
 
@@ -317,8 +352,20 @@ export function modeSlideDraw(context, { wayID, isNew, prefix, source, notify })
     running = true;
     try {
       while (queue.length && active) {
-        const click = queue.shift();
-        await add(click);
+        current = queue.shift();
+        timing = {};
+        const started = now();
+        try {
+          await add(current);
+        } finally {
+          console.info('[StravaHeatmapExt] Heatmap drawing click (ms):', {
+            total: Math.round(now() - started),
+            ...timing,
+          });
+          timing = null;
+          current = null;
+          drawPreview();
+        }
       }
     } catch (error) {
       queue.length = 0;
@@ -357,6 +404,18 @@ export function modeSlideDraw(context, { wayID, isNew, prefix, source, notify })
       .attr('y1', (d) => d[0][1])
       .attr('x2', (d) => d[1][0])
       .attr('y2', (d) => d[1][1]);
+    const waiting = active ? [current, ...queue].filter(Boolean) : [];
+    const marks = group
+      .selectAll('circle')
+      .data(waiting.map((click) => context.projection(click.node?.loc || click.loc)));
+    marks.exit().remove();
+    marks
+      .enter()
+      .append('circle')
+      .attr('r', 5)
+      .merge(marks)
+      .attr('cx', (d) => d[0])
+      .attr('cy', (d) => d[1]);
   }
   function movePreview(event) {
     pointer = context.projection.invert(context.map().mouse(event));

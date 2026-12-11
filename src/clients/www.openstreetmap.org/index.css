@@ -210,8 +210,15 @@ body {
 }
 
 /* The pending segment while drawing along the heatmap (slide/draw.js), like
-   iD's own while drawing a line */
+   iD's own while drawing a line, and the clicks still being worked on */
 .strava-draw-preview line {
+  stroke: #fff;
+  stroke-width: 2;
+  pointer-events: none;
+}
+.strava-draw-preview circle {
+  fill: #fff;
+  fill-opacity: 0.4;
   stroke: #fff;
   stroke-width: 2;
   pointer-events: none;

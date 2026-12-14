@@ -88,6 +88,8 @@ Feedback and test cases are collected in [#43](https://github.com/julcnx/strava-
 
 ### Drawing along the heatmap (iD)
 
+https://github.com/user-attachments/assets/e42c9026-0349-4136-8ccc-fe881948cbab
+
 Draw a new line straight along the heatmap trail, click by click, instead of drawing it roughly and sliding it.
 
 1. Log into Strava with the extension and enable a Strava heatmap overlay.

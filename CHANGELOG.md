@@ -2,6 +2,10 @@
 
 ## Versions
 
+### `0.17.1` (2026-12-18)
+
+- [iD] The Heatmap drawing button stays visible when disabled. Its tooltip explains how to enable drawing, including when to zoom in, show OSM data or enable a Strava heatmap overlay (#60)
+
 ### `0.17.0` (2026-12-18)
 
 - [iD] Heatmap button next to Point, Line and Area (or 4): draws a new line along the Strava heatmap. Continue along heatmap in the context menu of a line's end point (or Shift + A) continues that line along it. Each click close to a trail lands on its middle, and the line from the previous click follows the trail, even where it swings far from the straight line between them (routing along the heat from @tjasz's CalTopo work). One undo step per click; a click shows at once while its section is worked out, and heatmap tiles are loaded ahead around the pointer and reused between clicks; a click with no heatmap nearby, or with no heatmap trail from the previous point, adds no point and says so (Line and Continue draw off the heatmap). Slide (Shift + S) is unchanged. Dragging a point of a line drawn this way slides it again on both sides, in the same undo step. With several Strava overlays enabled, the first one is followed (#55)

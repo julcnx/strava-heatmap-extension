@@ -556,7 +556,7 @@ export async function setupSlide(
           window.iD
             .uiTooltip()
             .placement('bottom')
-            .title('Draw a line along the Strava heatmap.')
+            .title(() => button.title)
             .keys([drawShortcut])
             .scrollContainer(context.container().select('.top-toolbar'))
         );
@@ -564,10 +564,22 @@ export async function setupSlide(
     const active = context.mode()?.button === 'heatmap';
     button.classList.toggle('active', active);
     button.setAttribute('aria-pressed', String(active));
-    // Greyed out with iD's own buttons, e.g. while the OSM data is hidden.
-    const disabled = !context.editable();
+    // Keep this tool discoverable when its prerequisite is missing, and say
+    // what to do in its tooltip. Like iD's other drawing buttons, it is also
+    // unavailable while OSM data is hidden.
+    const unavailable = !context.editable()
+      ? 'Zoom in and make sure OSM data is visible.'
+      : drawUnavailable();
+    const disabled = Boolean(unavailable);
     button.classList.toggle('disabled', disabled);
     button.setAttribute('aria-disabled', String(disabled));
+    button.title = unavailable || 'Draw a line along the Strava heatmap.';
+    button.setAttribute(
+      'aria-label',
+      disabled
+        ? `Heatmap drawing unavailable. ${unavailable}`
+        : 'Draw a line along the Strava heatmap.'
+    );
   }
 
   // iD's Line mode, from its button, when the Heatmap button's waits for its
@@ -790,5 +802,9 @@ export async function setupSlide(
   context.on('enter.strava-slide', attach);
   // Hiding or showing the OSM data redraws the map without changing mode.
   context.map().on('drawn.strava-heatmap-button', showHeatmapButton);
+  document.addEventListener('change', (event) => {
+    if (event.target?.matches?.('input[type="checkbox"][name="layers"]'))
+      showHeatmapButton();
+  });
   attach();
 }

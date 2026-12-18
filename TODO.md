@@ -2,6 +2,14 @@
 
 What's next, in order. Update it whenever something is done, added or postponed.
 
+## 0.17.0: released 2026-12-18 (drawing along the heatmap, #55)
+
+- [x] No beta feedback on #55 or #43 since beta.1 (checked 2026-12-18)
+- [x] Date in `CHANGELOG.md`, `npm test`, `npm run slide-lab:check` (only South Fork Valley, too many tiles, as before), `npm run build`, push `master` and `v0.17.0`
+- [ ] Upload both zips to the Chrome and Firefox stores
+- [ ] Paste the descriptions in `store/` into the store listings (changed for drawing), and the new `manifest.json` description into the Firefox summary
+- [ ] Once live: announce on #43 and #55; close #55 (later items stay in item 3 below)
+
 ## 0.16.0: released 2026-12-01, live on both stores
 
 Branch `v0.16.0` (renamed from `v0.15.5`, never released), code complete.

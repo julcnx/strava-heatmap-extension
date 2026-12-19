@@ -34,7 +34,7 @@ Snap a roughly drawn line onto the heatmap trail:
 4. If several Strava overlays are enabled, choose the activity to follow.
 5. Review the result before saving. One Undo restores the original line.
 
-Tagged nodes (gates, fords…), relation members and the ends of a partly selected way stay in place. Parts without a usable heatmap trail are left as drawn.
+Points tagged only with source can move and keep their tags. Review sharp bends marked with dashed orange rings. Slide reports protected nodes and keeps junctions in place to avoid doubling back. Ambiguous bends and gaps in heat may stay as drawn.
 Demo and known limits: https://github.com/julcnx/strava-heatmap-extension#strava-slide-id
 
 === Drawing along the heatmap (iD editor) ===

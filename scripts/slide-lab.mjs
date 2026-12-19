@@ -52,10 +52,11 @@ import {
 import {
   cleanSlideResult,
   createSlideAction,
-  fixedIndices,
+  slideConstraints,
+  restoreSourceNodes,
+  sharpSlideBends,
   getSlideSelection,
   isStructure,
-  movableFixedIndices,
 } from '../src/clients/www.openstreetmap.org/slide/action.js';
 import { loadSlideTiles } from '../src/clients/www.openstreetmap.org/slide/tiles.js';
 import { PALETTES } from '../src/clients/common/palettes.js';
@@ -65,6 +66,9 @@ const PORT = 8765;
 const USER_AGENT = 'strava-heatmap-extension slide-lab';
 
 // --- Strava tiles: disk cache in front of fetch --------------------------------
+
+const stravaTileURL = (activity, z, x, y) =>
+  `https://content-a.strava.com/identified/globalheat/${activity}/grayscale/${z}/${x}/${y}.png?v=20&missing=empty`;
 
 const tileFile = (activity, z, x, y) =>
   path.join(DIR, 'tiles', activity, `${z}`, `${x}`, `${y}.png`);
@@ -96,7 +100,7 @@ async function stravaTile(activity, z, x, y) {
     missing?.push({ activity, z, x, y });
     return undefined;
   }
-  const url = `https://content-a.strava.com/identified/globalheat/${activity}/grayscale/${z}/${x}/${y}.png?v=20&missing=empty`;
+  const url = stravaTileURL(activity, z, x, y);
   const response = await originalFetch(url, { headers: { Cookie: cookies() } });
   if (response.status === 404 || response.status === 410) {
     saveTile(activity, z, x, y, null);
@@ -267,8 +271,7 @@ export async function prepare(wayId, activity) {
         Math.max(...locs.map((l) => l[1])) >= box[1]
     );
   const source = {
-    url: ([x, y, z]) =>
-      `https://content-a.strava.com/identified/globalheat/${activity}/grayscale/${z}/${x}/${y}.png?v=20&missing=empty`,
+    url: ([x, y, z]) => stravaTileURL(activity, z, x, y),
   };
   const signal = new AbortController().signal;
   missing = [];
@@ -293,13 +296,14 @@ export async function slide(wayId, activity, { moveEnds = false, once = false } 
   const started = Date.now();
   const { graph, selection, locations, others, raster, signal } = await prepare(wayId, activity);
   const last = selection.nodes.length - 1;
-  const fixed = [...new Set([0, last, ...fixedIndices(graph, selection)])];
-  const result = await (once ? slideLine : slideLineTwice)(locations, raster, {
+  const { fixedIndices: fixed, movableIndices, free, protectedCount } = slideConstraints(graph, selection, () => moveEnds);
+  const fitted = await (once ? slideLine : slideLineTwice)(locations, raster, {
     fixedIndices: fixed,
-    movableIndices: moveEnds ? movableFixedIndices(graph, selection) : [],
+    movableIndices,
     otherWays: others.map((other) => other.locs),
     signal,
   });
+  const result = restoreSourceNodes(selection.nodes, fitted, free);
   const cleaned = cleanSlideResult(graph, selection, result);
   // The edit iD would make: its safety checks refuse some results.
   let refused = null;
@@ -328,7 +332,7 @@ export async function slide(wayId, activity, { moveEnds = false, once = false } 
     fixed.map((i) => {
       const node = selection.nodes[i];
       const why = [];
-      if (i === 0 || i === last) why.push('Line end: ends stay in place for now');
+      if (i === 0 || i === last) why.push('Line end');
       const tags = Object.entries(node.tags).map(([k, v]) => `${k}=${v}`);
       if (tags.length) why.push(`Tagged node: ${tags.join(', ')}`);
       // An untagged way takes its meaning from its relations (a boundary, an
@@ -343,6 +347,8 @@ export async function slide(wayId, activity, { moveEnds = false, once = false } 
       const relations = graph.parentRelations(node);
       if (relations.length)
         why.push(`Member of ${relations.map((r) => `${name(r)} (relation ${r.id})`).join(', ')}`);
+      if (fitted.heldJunctions?.includes(i)) why.push('Kept in place to avoid doubling back');
+      else if (movableIndices.includes(i)) why.push('May move onto heat');
       return [i, why];
     })
   );
@@ -353,6 +359,8 @@ export async function slide(wayId, activity, { moveEnds = false, once = false } 
     original: locations,
     fixed,
     fixedWhy,
+    heldJunctions: fitted.heldJunctions || [],
+    bends: sharpSlideBends(selection, cleaned, fixed),
     result: cleaned.map((p) => ({ loc: p.loc, nodeIndex: p.nodeIndex })),
     movedJunctions,
     raw: result.map((p) => ({ loc: p.loc, nodeIndex: p.nodeIndex })),
@@ -362,7 +370,9 @@ export async function slide(wayId, activity, { moveEnds = false, once = false } 
       pointsBefore: locations.length,
       pointsAfter: cleaned.length,
       fixed: fixed.length,
+      protectedCount,
       skipped: result.skipped || 0,
+      ambiguous: fitted.ambiguous || 0,
       movedJunctions: movedJunctions.length,
       alongOther: cleaned.alongOther || 0,
       refused,
@@ -623,6 +633,7 @@ async function snapshots(ids, accept) {
       original: run.original.map(rounded),
       result: run.result.map((p) => rounded(p.loc)),
       skipped: run.stats.skipped,
+      ...(run.stats.ambiguous ? { ambiguous: run.stats.ambiguous } : {}),
       alongOther: run.stats.alongOther,
       refused: run.stats.refused,
     };
@@ -647,6 +658,8 @@ async function snapshots(ids, accept) {
     if (worst.d > CHANGE_METERS) notes.push(`moved up to ${worst.d.toFixed(1)} m`);
     if (before.skipped !== current.skipped)
       notes.push(`left as drawn ${before.skipped} → ${current.skipped}`);
+    if ((before.ambiguous || 0) !== (current.ambiguous || 0))
+      notes.push(`ambiguous bends ${before.ambiguous || 0} → ${current.ambiguous || 0}`);
     if (before.alongOther !== current.alongOther)
       notes.push(`along other ${before.alongOther} → ${current.alongOther}`);
     if ((before.refused ?? null) !== current.refused)
@@ -1020,9 +1033,23 @@ if (!main) {
           res.writeHead(200, { 'Content-Type': 'application/json' });
           res.end(JSON.stringify(PALETTES));
         } else if (
-          req.method === 'POST' &&
+          (req.method === 'POST' || req.method === 'GET') &&
           (m = url.pathname.match(/^\/tile\/(\w+)\/(\d+)\/(\d+)\/(\d+)\.png$/))
         ) {
+          // The background should show the same pixels used for fitting.
+          // Outside the cache, let the browser load the tile as before.
+          if (req.method === 'GET') {
+            const file = tileFile(...m.slice(1));
+            res.setHeader('Cache-Control', 'no-store');
+            if (fs.existsSync(file)) {
+              res.writeHead(200, { 'Content-Type': 'image/png' });
+              res.end(fs.readFileSync(file));
+            } else {
+              res.writeHead(302, { Location: stravaTileURL(...m.slice(1)) });
+              res.end();
+            }
+            return;
+          }
           // Uploaded by the page; an empty body means Strava has no tile there.
           const chunks = [];
           for await (const chunk of req) chunks.push(chunk);

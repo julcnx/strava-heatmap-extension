@@ -69,7 +69,7 @@ export function isStructure(way) {
   return ['bridge', 'tunnel'].some((key) => way.tags[key] && way.tags[key] !== 'no');
 }
 
-// Indices (within the selection) of vertices that must not MOVE: tagged nodes
+// Indices (within the selection) of vertices that must survive cleanup: tagged nodes
 // (a ford, gate or crossing marks a specific spot), relation members,
 // junctions (they are mapped where the ways meet, and moving one bends every
 // connected way), and the range boundaries of a partial selection, which also
@@ -90,7 +90,8 @@ export function fixedIndices(graph, selection) {
 
 // The fixed vertices that may still move to the middle of the band: junctions
 // between roads and paths, which bend with them, and the line's free ends.
-// Tagged nodes, relation members, junctions with anything else (a boundary or
+// Nodes tagged only with source may move like ordinary geometry.
+// Other tagged nodes, relation members, junctions with anything else (a boundary or
 // landuse would change shape, a bridge is mapped to the structure), the ends
 // of a partial selection and a loop's closing node stay. A road or path
 // passing through a junction keeps its course: see createSlideAction.
@@ -98,12 +99,13 @@ export function movableFixedIndices(graph, selection) {
   const last = selection.nodes.length - 1;
   const closed = selection.nodes[0].id === selection.nodes[last].id;
   return selection.nodes.flatMap((node, i) => {
-    if (Object.keys(node.tags).length || graph.parentRelations(node).length) return [];
+    if (Object.keys(node.tags).some((key) => key !== 'source') || graph.parentRelations(node).length)
+      return [];
     if ((i === 0 && selection.start > 0) || (i === last && selection.end < selection.way.nodes.length - 1))
       return [];
     if (closed && (i === 0 || i === last)) return [];
     const others = graph.parentWays(node).filter((way) => way.id !== selection.way.id);
-    if (!others.length) return i === 0 || i === last ? [i] : [];
+    if (!others.length) return i === 0 || i === last || 'source' in node.tags ? [i] : [];
     return others.every((way) => way.tags.highway && !isStructure(way)) ? [i] : [];
   });
 }
@@ -147,6 +149,90 @@ function distanceMeters(a, b) {
     (b[0] - a[0]) * Math.cos(meanLat) * 111319.49,
     (b[1] - a[1]) * 110574
   );
+}
+
+function turnDegrees(a, b, c) {
+  const meanLat = (b[1] * Math.PI) / 180;
+  const vector = (from, to) => [
+    (to[0] - from[0]) * Math.cos(meanLat),
+    to[1] - from[1],
+  ];
+  const u = vector(a, b),
+    v = vector(b, c);
+  const length = Math.hypot(...u) * Math.hypot(...v);
+  if (!length) return 0;
+  const cosine = (u[0] * v[0] + u[1] * v[1]) / length;
+  return (Math.acos(Math.max(-1, Math.min(1, cosine))) * 180) / Math.PI;
+}
+
+// Only flag newly sharp turns at retained anchors. Existing switchbacks and
+// unchanged sections without heat should not trigger a warning.
+export function sharpSlideBends(selection, result, fixed) {
+  const anchors = new Set(fixed);
+  const nodes = selection.nodes;
+  return result.flatMap(({ nodeIndex: i, loc }, k) => {
+    if (!anchors.has(i) || !k || k === result.length - 1) return [];
+    const after = turnDegrees(result[k - 1].loc, loc, result[k + 1].loc);
+    const before = turnDegrees(nodes[i - 1].loc, nodes[i].loc, nodes[i + 1].loc);
+    return after >= 90 && after - before >= 30 ? [loc] : [];
+  });
+}
+
+// A source-only shape point must survive, but forcing the fit through it
+// creates spikes. Let it follow the line like any other shape point.
+export function slideConstraints(graph, selection, canMove) {
+  const last = selection.nodes.length - 1;
+  const fixed = [...new Set([0, last, ...fixedIndices(graph, selection)])];
+  const movable = movableFixedIndices(graph, selection).filter(canMove);
+  const free = new Set(movable.filter((i) =>
+    i > 0 && i < last && graph.parentWays(selection.nodes[i]).length === 1
+  ));
+  // Count a closing node once. A movable junction may already be on the ridge.
+  const eligible = new Set(movable);
+  const protectedIDs = new Set(fixed.filter((i) => !eligible.has(i)).map((i) => selection.nodes[i].id));
+  return {
+    protectedCount: protectedIDs.size,
+    fixedIndices: fixed.filter((i) => !free.has(i)),
+    movableIndices: movable.filter((i) => !free.has(i)),
+    free,
+  };
+}
+
+// Simplification can omit source-only nodes. Restore each at its fractional
+// distance along the fitted span between surviving originals, in OSM order.
+export function restoreSourceNodes(nodes, result, free) {
+  if (!free.size) return result;
+  function lengths(points) {
+    const sums = [0];
+    for (let i = 1; i < points.length; i++)
+      sums.push(sums[i - 1] + distanceMeters(points[i - 1].loc, points[i].loc));
+    return sums;
+  }
+  const original = lengths(nodes);
+  const fitted = lengths(result);
+  const out = [result[0]];
+  let start = 0;
+  for (let end = 1; end < result.length; end++) {
+    const b = result[end].nodeIndex;
+    if (b === null) continue;
+    const a = result[start].nodeIndex;
+    let k = start + 1;
+    for (let i = a + 1; i < b; i++) {
+      if (!free.has(i)) continue;
+      if (original[b] === original[a] || fitted[end] === fitted[start])
+        throw new Error('Cannot place a source node on a collapsed section. Slide a shorter section.');
+      const ratio = (original[i] - original[a]) / (original[b] - original[a]);
+      const target = fitted[start] + ratio * (fitted[end] - fitted[start]);
+      while (k < end && (fitted[k] < target || fitted[k] === fitted[k - 1])) out.push(result[k++]);
+      const t = (target - fitted[k - 1]) / (fitted[k] - fitted[k - 1]);
+      const loc = result[k - 1].loc.map((v, axis) => v + t * (result[k].loc[axis] - v));
+      out.push({ nodeIndex: i, loc });
+    }
+    while (k <= end) out.push(result[k++]);
+    start = end;
+  }
+  out.skipped = result.skipped;
+  return out;
 }
 
 // Remove redundant vertices: from every pair of result points closer than
@@ -294,25 +380,12 @@ export function cleanSlideResult(before, selection, input) {
   }
   // Remove spikes, sharpest first, until none are left.
   let kept = result.map((_, index) => index).filter((index) => !dropped.has(index));
-  const turn = (a, b, c) => {
-    const meanLat = (result[b].loc[1] * Math.PI) / 180;
-    const vector = (from, to) => [
-      (result[to].loc[0] - result[from].loc[0]) * Math.cos(meanLat),
-      result[to].loc[1] - result[from].loc[1],
-    ];
-    const u = vector(a, b),
-      v = vector(b, c);
-    const length = Math.hypot(...u) * Math.hypot(...v);
-    if (!length) return 0;
-    const cosine = (u[0] * v[0] + u[1] * v[1]) / length;
-    return (Math.acos(Math.max(-1, Math.min(1, cosine))) * 180) / Math.PI;
-  };
   for (;;) {
     let spike = -1,
       sharpest = SPIKE_TURN_DEGREES;
     for (let k = 1; k < kept.length - 1; k++) {
       if (!removable[kept[k]]) continue;
-      const value = turn(kept[k - 1], kept[k], kept[k + 1]);
+      const value = turnDegrees(result[kept[k - 1]].loc, result[kept[k]].loc, result[kept[k + 1]].loc);
       if (value > sharpest) {
         spike = k;
         sharpest = value;

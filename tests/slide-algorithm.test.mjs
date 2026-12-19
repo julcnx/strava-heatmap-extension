@@ -4,6 +4,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   createHeatmapRaster,
+  guardSwitchbacks,
+  reversedJunctions,
   project,
   slideLine,
   slideLineTwice,
@@ -20,7 +22,11 @@ const metres = (loc) => [(loc[0] - lon0) * east, (loc[1] - lat0) * north];
 // Heatmap tiles of 5 m wide trails at zoom 15. Each trail is a `centre` line
 // (metres) with a `peak` heat (1.3 saturates its core).
 function trailTiles(trails) {
-  const pixels = trails.flatMap(({ centre }) => centre.map((p) => project(at(p), 15)));
+  // Project each trail once, outside the per-pixel density loop.
+  const projected = trails.map(({ centre, peak }) => ({
+    centre: centre.map((p) => project(at(p), 15)), peak,
+  }));
+  const pixels = projected.flatMap(({ centre }) => centre);
   const tiles = [];
   const range = (k) => [
     Math.floor((Math.min(...pixels.map((p) => p[k])) - 80) / 512),
@@ -34,9 +40,9 @@ function trailTiles(trails) {
       const density = new Float32Array(512 * 512);
       for (let y = 0; y < 512; y++) {
         for (let x = 0; x < 512; x++) {
-          for (const { centre, peak } of trails) {
+          for (const { centre, peak } of projected) {
             let d = Infinity;
-            for (const p of centre.map((c) => project(at(c), 15)))
+            for (const p of centre)
               d = Math.min(d, (p[0] - tx * 512 - x) ** 2 + (p[1] - ty * 512 - y) ** 2);
             density[y * 512 + x] = Math.max(
               density[y * 512 + x],
@@ -390,4 +396,58 @@ test('sliding a slid line again keeps it in place', async () => {
     offTrail(after) <= offTrail(before) + 0.1,
     `second Slide crept off the trail: ${offTrail(before).toFixed(2)} → ${offTrail(after).toFixed(2)} m`
   );
+});
+
+
+// Screamin' Jack (#43): the trace doubles back along a single broad band.
+test('ambiguous double reversals fall back locally, distinct legs survive', () => {
+  const original = [[0, 0], [0, 30], [0, 60], [0, 90]].map(at);
+  const path = original.map((loc, nodeIndex) => ({ loc, nodeIndex }));
+  const detour = [
+    path[0], path[1], { loc: at([0, 65]), nodeIndex: null },
+    { loc: at([10, 25]), nodeIndex: null }, path[2], path[3],
+  ];
+  const [x, y] = project(original[0], 20);
+  const raster = { zoom: 20, x: Math.floor(x) - 100, y: Math.floor(y) - 1100,
+    width: 300, height: 1200, density: new Float32Array(300 * 1200).fill(0.2) };
+  const result = detour.slice();
+  assert.equal(guardSwitchbacks(original, detour, result, raster), 1);
+  assert.deepEqual(result, path);
+  const earlier = path.slice();
+  earlier[1] = { loc: at([1, 30]), nodeIndex: 1 };
+  const centred = detour.slice();
+  assert.equal(guardSwitchbacks(original, earlier, centred, raster), 0);
+  assert.deepEqual(centred, earlier);
+
+  // Two already mapped hairpins may lengthen without inventing a reversal.
+  const mapped = [[0, 0], [0, 30], [0, 54], [10, 34], [10, 60], [10, 90]].map(at);
+  const longer = mapped.map((loc, nodeIndex) => ({ loc, nodeIndex }));
+  longer[2].loc = at([0, 74]);
+  longer[3].loc = at([10, 14]);
+  const unchanged = longer.slice();
+  assert.equal(guardSwitchbacks(mapped, longer, unchanged, raster), 0);
+  assert.deepEqual(unchanged, longer);
+
+  // A gap between the legs supports the turn, even when both legs are faint.
+  const gap = project(at([1, 0]), 20)[0] - raster.x;
+  for (let row = 0; row < raster.height; row++)
+    raster.density.fill(0, row * raster.width + Math.floor(gap) - 2, row * raster.width + Math.ceil(gap) + 3);
+  const supported = detour.slice();
+  assert.equal(guardSwitchbacks(original, detour, supported, raster), 0);
+  assert.deepEqual(supported, detour);
+});
+
+test('retry a newly reversed junction, but keep mapped turns and ordinary moves', () => {
+  const original = [[29, 23], [0, 0], [13, -4]].map(at);
+  const fit = [[10, 15], [2, -13], [7, 6]].map((point, nodeIndex) => ({
+    nodeIndex, loc: at(point),
+  }));
+  const movable = new Set([0, 1, 2]);
+  assert.deepEqual(reversedJunctions(original, fit, movable, 15), [1]);
+  assert.deepEqual(reversedJunctions(original, fit, new Set([0, 2]), 15), []);
+  assert.deepEqual(reversedJunctions([[10, 15], [2, -12], [7, 6]].map(at), fit, movable, 15), []);
+  const hook = { loc: at([2.1, -12.5]), nodeIndex: null };
+  fit[2].loc = at([7, -30]);
+  assert.deepEqual(reversedJunctions(original, [fit[0], fit[1], hook, fit[2]], movable, 15), []);
+  assert.deepEqual(reversedJunctions(original, fit, movable, 15), []);
 });

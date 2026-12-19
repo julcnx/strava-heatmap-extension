@@ -4,6 +4,10 @@
 
 ### `0.17.1` (2026-12-18)
 
+- [iD] If moving a junction makes the line double back, Slide retries with that junction in its original position (#43).
+- [iD] Slide reports how many protected nodes it kept in place, even when the result has no sharp bends (#43).
+- [iD] Slide checks for exaggerated switchbacks and tells you when it leaves an ambiguous bend as drawn (#43).
+- [iD] Slide lets points tagged only with `source` follow the heatmap while keeping their IDs and tags. It marks newly sharp bends at junctions and protected points for review (#43).
 - [iD] The Heatmap drawing button stays visible when disabled. Its tooltip explains how to enable drawing, including when to zoom in, show OSM data or enable a Strava heatmap overlay (#60)
 
 ### `0.17.0` (2026-12-18)

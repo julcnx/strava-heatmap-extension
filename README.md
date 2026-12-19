@@ -71,10 +71,11 @@ With a Strava Heatmap overlay switched on and the extension signed in, an existi
 
 What Slide changes:
 
-- Junctions with other roads and paths, and the line's free ends, move onto the middle of the heat band too. A road or path ending at the junction follows it; one passing through keeps its course, the junction only sliding along it.
-- Tagged nodes (fords, gates, crossings…), relation members, junctions with anything other than a road or path (a stream, a boundary…), junctions connected to features hidden in iD and the ends of a partly selected way stay in place: to move one, disconnect it or move it by hand first.
+- Junctions with other roads and paths, and the line's free ends, move onto the middle of the heat band too. A road or path ending at the junction follows it; one passing through keeps its course, the junction only sliding along it. If a move creates a near-reversal, Slide retries with that junction in its original position.
+- Points tagged only with `source` can follow the heatmap and keep their IDs and tags. Review any sharp bends marked with dashed orange rings. Adjust the points by hand or undo Slide.
+- Other tagged nodes (fords, gates, crossings…), relation members, junctions with anything other than a road or path (a stream, a boundary…), junctions connected to features hidden in iD and the ends of a partly selected way stay in place. Slide reports how many protected nodes it kept in place. Review their positions before moving them by hand.
 - Where the line meets another road or path, it does not run along it. The heat of other mapped roads and paths is ignored, so a stronger parallel trail does not pull the line onto it.
-- Sections with no usable heatmap trail are left as drawn, and the rest is slid. A message tells you how many.
+- Where Slide adds a sharp reversal and a long detour without clear heat for both legs, it tries the earlier fit or keeps the mapped bend. Sections with no usable heatmap trail stay as drawn. A message tells you how many.
 - Near-duplicate points, tiny kinks and spikes are removed. Only untagged nodes not used by anything else are ever deleted.
 - Bridges and tunnels themselves are not slid.
 

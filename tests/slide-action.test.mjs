@@ -6,6 +6,9 @@ import {
   cleanSlideResult,
   createSlideAction,
   fixedIndices,
+  restoreSourceNodes,
+  sharpSlideBends,
+  slideConstraints,
   getSlideSelection,
   isStructure,
   movableFixedIndices,
@@ -189,6 +192,7 @@ test('tagged nodes, relation members, other features and closing nodes never mov
   const loop = new Way('loop', ['p', 'q', 'r', 'p'], { highway: 'track' });
   const closed = new Graph({ ...nodes, loop });
   assert.deepEqual(movableFixedIndices(closed, getSlideSelection(closed, ['loop'])), []);
+  assert.equal(slideConstraints(closed, getSlideSelection(closed, ['loop']), () => true).protectedCount, 1);
 });
 
 test('vertices closer than 1.5 m merge; Slide-created ones go first', () => {
@@ -375,4 +379,54 @@ test('closed lines can be slid; the closing node moves as one', () => {
 
   const area = new Way('area', ['p', 'q', 'r', 'p'], { area: 'yes' });
   assert.equal(getSlideSelection(new Graph({ ...nodes, area }), ['area']), null);
+});
+
+test('source-only shape points follow the fit and retain their IDs and tags', () => {
+  const { graph, selection } = junctionCase();
+  selection.nodes[1].tags = { source: 'Bing' };
+  const { free, fixedIndices, movableIndices } = slideConstraints(graph, selection, () => true);
+  assert.deepEqual([...free], [1]);
+  assert.deepEqual(fixedIndices, [0, 2]);
+  assert.deepEqual(movableIndices, [0, 2]);
+  const fit = [
+    { nodeIndex: 0, loc: at(0, 0) },
+    { nodeIndex: null, loc: at(20, 0) },
+    { nodeIndex: 2, loc: at(110, 0) },
+  ];
+  fit.skipped = 1;
+  const restored = restoreSourceNodes(selection.nodes, fit, free);
+  assert.equal(restored.skipped, 1);
+  assert.deepEqual(restored.map((p) => p.nodeIndex), [0, null, 1, 2]);
+  const after = createSlideAction(graph, selection, restored, factory)(graph);
+  assert.deepEqual(after.entity('b').tags, { source: 'Bing' });
+  assert.equal(after.entity('b').loc[1], 0);
+  assert.ok(after.entity('w').nodes.includes('b'));
+});
+
+test('source does not override feature tags, hidden connections, relations or structures', () => {
+  const { graph, selection } = junctionCase({ source: 'Bing' }, { highway: 'path', bridge: 'yes' });
+  selection.nodes[1].tags = { source: 'Bing' };
+  assert.deepEqual(slideConstraints(graph, selection, () => false).free.size, 0);
+  const member = new Graph(graph.entities, { b: [{ id: 'r' }] });
+  assert.deepEqual(movableFixedIndices(member, selection), [2]);
+  selection.nodes[1].tags.barrier = 'gate';
+  assert.deepEqual(movableFixedIndices(graph, selection), [2]);
+});
+
+test('warn only for newly sharp bends at retained anchors', () => {
+  const nodes = [0, 10, 20].map((x) => ({ loc: at(x, 0) }));
+  const result = nodes.map(({ loc }, nodeIndex) => ({ loc, nodeIndex }));
+  result[1].loc = at(10, 25);
+  assert.deepEqual(sharpSlideBends({ nodes }, result, [0, 1, 2]), [result[1].loc]);
+  assert.deepEqual(sharpSlideBends({ nodes }, result, [0, 2]), []);
+  assert.deepEqual(sharpSlideBends({ nodes: result }, result, [1]), []);
+});
+
+test('protected count excludes movable junctions and source-only points', () => {
+  const { graph, selection } = junctionCase();
+  selection.nodes[1].tags = { source: 'Bing' };
+  assert.equal(slideConstraints(graph, selection, () => true).protectedCount, 0);
+  selection.nodes[1].tags.barrier = 'gate';
+  assert.equal(slideConstraints(graph, selection, () => true).protectedCount, 1);
+  assert.equal(slideConstraints(graph, selection, (i) => i !== 0).protectedCount, 2);
 });

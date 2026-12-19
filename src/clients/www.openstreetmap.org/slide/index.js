@@ -20,13 +20,39 @@ import {
   cleanSlideResult,
   createSlideAction,
   getSlideSelection,
-  fixedIndices,
+  slideConstraints,
+  restoreSourceNodes,
+  sharpSlideBends,
   isStructure,
-  movableFixedIndices,
   selectionUnchanged,
 } from './action.js';
 import { modeSlideAdd, modeSlideDraw, reslideAfterDrag } from './draw.js';
 import { loadSlideTiles, slideTileURL } from './tiles.js';
+
+// Keep the rings aligned during pan/zoom and clear them on the next edit.
+let clearBends;
+function highlightBends(context, bends) {
+  clearBends?.();
+  const graph = context.graph();
+  const group = context.surface().select('.data-layer.osm').append('g').attr('pointer-events', 'none');
+  const rings = group.selectAll('circle').data(bends).enter().append('circle')
+    .attr('r', 13).attr('fill', 'none').attr('stroke', '#ff9a00')
+    .attr('stroke-width', 4).attr('stroke-dasharray', '6 3');
+  const clear = () => {
+    clearTimeout(timer);
+    group.remove();
+    context.map().on('drawn.strava-slide-bends', null);
+    clearBends = null;
+  };
+  const timer = setTimeout(clear, 10000);
+  clearBends = clear;
+  const draw = () => {
+    if (context.graph() !== graph) return clear();
+    rings.attr('transform', (loc) => `translate(${context.projection(loc)})`);
+  };
+  draw();
+  context.map().on('drawn.strava-slide-bends', draw);
+}
 
 // iD expects menu labels to be functions that append text to a d3 selection;
 // giving the function a toString() keeps the plain text usable in tooltips,
@@ -298,13 +324,12 @@ export async function setupSlide(
         //    junctions, free ends) are passed as movable, unless they connect
         //    to features hidden in iD, like iD's own Move operation.
         const raster = createHeatmapRaster(loaded.tiles, loaded.zoom, loaded.bounds);
-        const result = await slideLineTwice(locations, raster, {
-          fixedIndices: [
-            ...new Set([0, selection.nodes.length - 1, ...fixedIndices(graph, selection)]),
-          ],
-          movableIndices: movableFixedIndices(graph, selection).filter(
-            (i) => !context.features().hasHiddenConnections(selection.nodes[i], graph)
-          ),
+        const { fixedIndices, movableIndices, free, protectedCount } = slideConstraints(
+          graph, selection, (i) => !context.features().hasHiddenConnections(selection.nodes[i], graph)
+        );
+        const fitted = await slideLineTwice(locations, raster, {
+          fixedIndices,
+          movableIndices,
           otherWays: others,
           signal: controller.signal,
           onProgress: (value) =>
@@ -320,6 +345,7 @@ export async function setupSlide(
         }
         // 4. Clean up duplicate vertices (action.js holds the rules) and turn
         //    the result into an undoable graph edit.
+        const result = restoreSourceNodes(selection.nodes, fitted, free);
         const cleaned = cleanSlideResult(graph, selection, result);
         const action = createSlideAction(
           graph,
@@ -361,9 +387,21 @@ export async function setupSlide(
           throw error;
         }
         context.validator().validate();
-        if (result.skipped || cleaned.alongOther) {
+        const bends = sharpSlideBends(selection, cleaned, fixedIndices);
+        const held = fitted.heldJunctions?.length || 0;
+        if (held || protectedCount || result.skipped || fitted.ambiguous || cleaned.alongOther || bends.length) {
           const sections = (count) => `${count} ${count === 1 ? 'section' : 'sections'}`;
           const messages = [];
+          if (bends.length) {
+            highlightBends(context, bends);
+            messages.push('Review the marked sharp bends before saving. Adjust the points or undo Slide.');
+          }
+          if (held)
+            messages.push(`Slide kept ${held} ${held === 1 ? 'junction' : 'junctions'} in place to avoid doubling back.`);
+          if (protectedCount)
+            messages.push(`Slide kept ${protectedCount} protected ${protectedCount === 1 ? 'node' : 'nodes'} in place.`);
+          if (fitted.ambiguous)
+            messages.push(`${sections(fitted.ambiguous)} left as drawn because the heatmap was ambiguous near a bend.`);
           if (result.skipped)
             messages.push(
               `${sections(result.skipped)} without a usable heatmap trail left as drawn.`

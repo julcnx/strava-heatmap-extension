@@ -2418,6 +2418,32 @@ function centreOnBand(records, raster, fixed, otherWays, locations, free = new M
   return out;
 }
 
+// A moved junction can land beyond the approach from its own road. The
+// final trace then doubles back through it. Check the actual fit, since
+// neighbouring points can change between placement and tracing.
+export function reversedJunctions(locations, result, movable, zoom) {
+  const turn = (a, b, c) => {
+    const [p, q, r] = [a, b, c].map((loc) => project(loc, zoom));
+    return turnDegrees([q[0] - p[0], q[1] - p[1]], [r[0] - q[0], r[1] - q[1]]);
+  };
+  let turns;
+  return result.flatMap(({ nodeIndex: i, loc }, k) => {
+    if (!movable.has(i) || !k || k === result.length - 1) return [];
+    if (loc.every((v, axis) => v === locations[i][axis])) return [];
+    const after = turn(result[k - 1].loc, loc, result[k + 1].loc);
+    if (after < 150) return [];
+    const before = turn(locations[i - 1], locations[i], locations[i + 1]);
+    if (after - before < 30) return [];
+    // Ignore tiny hooks that normal vertex cleanup already removes.
+    if (!turns) {
+      const points = result.map((p) => project(p.loc, zoom));
+      const reach = TIP_NEAR_METERS / metersPerPixel(loc[1], zoom);
+      turns = turnsAlong(points, distancesAlong(points), reach);
+    }
+    return turns[k] >= 150 ? [i] : [];
+  });
+}
+
 export async function slideLineTwice(locations, raster, options = {}) {
   // Fixed vertices that may move settle first: the trace and the smoothing take
   // the line's shape from its fixed vertices, so moving them afterwards leaves
@@ -2494,11 +2520,22 @@ export async function slideLineTwice(locations, raster, options = {}) {
       if (sampleDensity(raster, project(settled[i], raster.zoom)) < MOVE_FIXED_MIN_HEAT)
         settled[i] = locations[i];
     // The other ways share those vertices, and move with them.
-    const movedTo = new Map(locations.map((loc, i) => [loc.join(), settled[i]]));
-    const otherWays = (options.otherWays || []).map((way) =>
-      way.map((loc) => movedTo.get(loc.join()) ?? loc)
-    );
-    return slideLineTwice(settled, raster, { ...options, movableIndices: [], otherWays });
+    const fit = () => {
+      const movedTo = new Map(locations.map((loc, i) => [loc.join(), settled[i]]));
+      const otherWays = (options.otherWays || []).map((way) =>
+        way.map((loc) => movedTo.get(loc.join()) ?? loc)
+      );
+      return slideLineTwice(settled, raster, { ...options, movableIndices: [], otherWays });
+    };
+    const fitted = await fit();
+    const reversed = reversedJunctions(locations, fitted, movableNodes, raster.zoom);
+    if (!reversed.length) return fitted;
+    // Retry once with only the offending junctions pinned. Rebuild connected
+    // ways too, so the rejected positions do not influence the trace.
+    for (const i of reversed) settled[i] = locations[i];
+    const retraced = await fit();
+    retraced.heldJunctions = reversed;
+    return retraced;
   }
   const half = (offset) => (value) => options.onProgress?.(offset + value / 2);
   let first = await slideLine(locations, raster, { ...options, onProgress: half(0) });
@@ -2726,6 +2763,8 @@ export async function slideLineTwice(locations, raster, options = {}) {
     }
   }
   const result = centreOnBand(smoothed, raster, fixed, otherWays, locations, free);
+  if (!options.findingPlaces && !options.endsAsJunctions)
+    result.ambiguous = guardSwitchbacks(locations, smoothed, result, raster);
   result.skipped = first.skipped;
   return result;
 }
@@ -2756,21 +2795,23 @@ function distancesAlong(points) {
   return along;
 }
 
+function pointAlong(points, along, distance) {
+  if (distance <= 0) return points[0];
+  if (distance >= along[along.length - 1]) return points[points.length - 1];
+  let k = 1;
+  while (along[k] < distance) k++;
+  const t = (distance - along[k - 1]) / (along[k] - along[k - 1] || 1);
+  return [
+    points[k - 1][0] + (points[k][0] - points[k - 1][0]) * t,
+    points[k - 1][1] + (points[k][1] - points[k - 1][1]) * t,
+  ];
+}
+
 // How sharply `points` (pixels) turns at each of its points: the turn between
 // the chords to the points `span` (pixels) behind and ahead along the line, or
 // 0 within `span` of either end. `along` is distancesAlong(points).
 function turnsAlong(points, along, span) {
-  const at = (distance) => {
-    if (distance <= 0) return points[0];
-    if (distance >= along[along.length - 1]) return points[points.length - 1];
-    let k = 1;
-    while (along[k] < distance) k++;
-    const t = (distance - along[k - 1]) / (along[k] - along[k - 1] || 1);
-    return [
-      points[k - 1][0] + (points[k][0] - points[k - 1][0]) * t,
-      points[k - 1][1] + (points[k][1] - points[k - 1][1]) * t,
-    ];
-  };
+  const at = (distance) => pointAlong(points, along, distance);
   return points.map((p, k) => {
     if (along[k] < span || along[k] > along[along.length - 1] - span) return 0;
     const a = at(along[k] - span),
@@ -2800,6 +2841,66 @@ function hairpinTips(points, scale) {
       ? [k]
       : []
   );
+}
+
+// A weak ridge beside a junction can pull two successive turns back over
+// the same trail. Only intervene when the pair adds a substantial detour.
+// Distinct bands have a dip between the two legs, even on a faint trail.
+export function guardSwitchbacks(locations, smoothed, result, raster) {
+  const scale = metersPerPixel(locations[0][1], raster.zoom);
+  const pixels = (loc) => project(loc, raster.zoom);
+  const points = result.map((p) => pixels(p.loc));
+  const tips = hairpinTips(points, scale);
+  if (tips.length < 2) return 0;
+  const along = distancesAlong(points);
+  const drawn = locations.map(pixels);
+  const original = distancesAlong(drawn);
+  const before = smoothed.map((p) => pixels(p.loc));
+  const earlier = distancesAlong(before);
+  const indices = new Map();
+  smoothed.forEach(({ nodeIndex }, k) => {
+    if (nodeIndex !== null) indices.set(nodeIndex, k);
+  });
+  const reach = TIP_NEAR_METERS / scale;
+  const span = TIP_FAR_METERS / scale;
+  const distinct = (tip) => {
+    const a = pointAlong(points, along, along[tip] - reach);
+    const b = pointAlong(points, along, along[tip] + reach);
+    const middle = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    const weaker = Math.min(sampleDensity(raster, a), sampleDensity(raster, b));
+    return weaker > ROUTE_MIN_HEAT && sampleDensity(raster, middle) < weaker * TIP_EDGE_DIP;
+  };
+  // Work backwards so replacing one section leaves earlier indices valid.
+  let originalTips, earlierTips;
+  let limit = result.length, restored = 0;
+  for (let t = tips.length - 1; t > 0; t--) {
+    const left = tips[t - 1], right = tips[t];
+    if (right >= limit || along[right] - along[left] > 3 * span || distinct(left) || distinct(right)) continue;
+    let lo = left, hi = right;
+    while (lo > 0 && (along[left] - along[lo] < span || !indices.has(result[lo].nodeIndex))) lo--;
+    while (hi < limit && (along[hi] - along[right] < span || !indices.has(result[hi].nodeIndex))) hi++;
+    if (hi >= limit) continue;
+    const a = result[lo].nodeIndex, b = result[hi].nodeIndex;
+    const length = original[b] - original[a];
+    if (along[hi] - along[lo] < Math.max(1.5 * length, length + 2 * reach)) continue;
+    const start = indices.get(a), end = indices.get(b);
+    // Two mapped hairpins can legitimately lengthen on a tight trail.
+    originalTips ??= hairpinTips(drawn, scale);
+    const oldTips = originalTips.filter((k) => k > a && k < b);
+    if (oldTips.length >= 2) continue;
+    earlierTips ??= hairpinTips(before, scale);
+    const newTips = earlierTips.filter((k) => k > start && k < end);
+    // Centring alone stretched the bend: keep the earlier fit. If the fit
+    // already added a reversal or a detour, retain the mapped nodes instead.
+    let replacement = smoothed.slice(start, end + 1);
+    if (newTips.length > oldTips.length || earlier[end] - earlier[start] > 1.25 * length) {
+      replacement = locations.slice(a, b + 1).map((loc, i) => ({ loc, nodeIndex: a + i }));
+      restored++;
+    }
+    result.splice(lo, hi - lo + 1, ...replacement);
+    limit = lo;
+  }
+  return restored;
 }
 
 // For a drawn line (locations), a function giving how sharply it turns near a

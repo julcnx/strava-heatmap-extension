@@ -44,7 +44,7 @@
     <option>all</option><option>run</option><option>ride</option><option>sport_Hike</option>
     <option>sport_MountainBikeRide</option><option>winter</option><option>water</option>
   </select>
-  <label title="Road and path junctions and free line ends may move to the middle of the band, as in iD"><input type="checkbox" id="moveEnds"> Move fixed nodes</label>
+  <label title="Source-only points, road and path junctions and free line ends may move to the middle of the band, as in iD"><input type="checkbox" id="moveEnds"> Move fixed nodes</label>
   <button>Slide</button>
   <span class="legend"><span id="compareLegend" style="color:#00dcff">beta.2</span><span style="color:#7dff3a">result</span><span style="color:#ffffff">fixed</span><span style="color:#3d8bff">other ways (dashed)</span><span style="color:#ffdc00">moved junction</span></span>
   <span id="status"></span>
@@ -81,7 +81,11 @@ const tileURL = (activity, z, x, y) => 'https://content-a.strava.com/identified/
 const ll = (loc) => [loc[1], loc[0]];
 function showHeat() {
   if (heat) heat.remove();
-  heat = L.tileLayer(tileURL($('activity').value, '{z}', '{x}', '{y}'), { maxZoom: 20, maxNativeZoom: 15, className: 'heat', tileSize: 512, zoomOffset: -1 }).addTo(map);
+  // Leaflet clamps the map zoom before applying the 512 px tile offset.
+  // Native map zoom 16 therefore requests Strava zoom 15, just like Slide.
+  heat = L.tileLayer(API + '/tile/' + $('activity').value + '/{z}/{x}/{y}.png', {
+    maxZoom: 20, maxNativeZoom: 16, className: 'heat', tileSize: 512, zoomOffset: -1,
+  }).addTo(map);
   heat.bringToBack();
 }
 // Keep the way, activity and map view in the URL, so a refresh reopens it.
@@ -278,7 +282,7 @@ async function slide(way, activity) {
   L.polyline(data.result.map((p) => ll(p.loc)), { color: '#7dff3a', weight: 2, interactive: false }).addTo(layers);
   data.result.forEach((p) => L.circleMarker(ll(p.loc), { radius: 3, color: '#7dff3a', weight: 1 }).addTo(layers));
   // Fixed vertices: hover for why they stay (tags, junctions, relations, ends).
-  data.fixed.forEach((i) => L.circleMarker(ll(data.original[i]), { pane: 'fixed', radius: 5, color: '#ffffff', weight: 2, fill: true, fillOpacity: 0 })
+  data.fixed.forEach((i) => L.circleMarker(ll(data.original[i]), { pane: 'fixed', radius: 5, color: data.heldJunctions?.includes(i) ? '#ff9a00' : '#ffffff', weight: 2, fill: true, fillOpacity: 0 })
     .bindTooltip(['<b>Fixed vertex ' + i + '</b>', ...(data.fixedWhy?.[i] || [])].map((line) => line.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/&lt;(\/?)b>/g, '<$1b>')).join('<br>'))
     .addTo(layers));
   // Junction ends that moved ("Move ends"): the connected ways would bend with them.
@@ -286,12 +290,16 @@ async function slide(way, activity) {
     L.polyline([ll(from), ll(to)], { color: '#ffdc00', weight: 2, dashArray: '3 3', interactive: false }).addTo(layers);
     L.circleMarker(ll(to), { radius: 6, color: '#ffdc00', weight: 2, fill: false }).bindTooltip('Junction moved: connected ways bend with it').addTo(layers);
   }
+  for (const loc of data.bends || []) {
+    L.circleMarker(ll(loc), { radius: 13, color: '#ff9a00', weight: 4, dashArray: '6 3', fill: false })
+      .bindTooltip('Review this sharp bend before saving').addTo(layers);
+  }
   map.fitBounds(original.getBounds(), { padding: [40, 40] });
   current = { id: way, name: data.tags.name || data.tags.highway || '' };
   renderList();
   const s = data.stats;
-  $('status').innerHTML = (data.tags.name || data.tags.highway || '') + ': ' + s.pointsBefore + ' → ' + s.pointsAfter + ' points, ' + s.fixed + ' fixed, ' + s.skipped + ' skipped, ' + s.alongOther + ' along other, ' + s.ms + ' ms · ' + (s.refused ? '<span style="color:#ff5050">iD refuses: ' + s.refused.replace(/</g, '&lt;') + '</span> · ' : '') +
-    (data.compare ? '<span style="color:#00dcff">' + data.compare.ref + ': ' + (data.compare.error ? data.compare.error.replace(/</g, '&lt;') : data.compare.stats.pointsAfter + ' points, ' + data.compare.stats.skipped + ' skipped') + '</span> · ' : '') + '<a style="color:#8cf" href="' + API + '/slide/' + way + '.png?activity=' + activity + '" target="_blank">PNG</a> · <a style="color:#8cf" target="_blank" href="https://www.openstreetmap.org/edit?way=' + way + '">iD</a>';
+  $('status').innerHTML = (data.tags.name || data.tags.highway || '') + ': ' + s.pointsBefore + ' → ' + s.pointsAfter + ' points, ' + s.fixed + ' anchors, ' + s.protectedCount + ' protected, ' + (data.heldJunctions?.length ? data.heldJunctions.length + ' held to avoid doubling back, ' : '') + s.skipped + ' skipped, ' + s.ambiguous + ' ambiguous, ' + s.alongOther + ' along other, ' + s.ms + ' ms · ' + (s.refused ? '<span style="color:#ff5050">iD refuses: ' + s.refused.replace(/</g, '&lt;') + '</span> · ' : '') +
+    (data.compare ? '<span style="color:#00dcff">' + data.compare.ref + ': ' + (data.compare.error ? data.compare.error.replace(/</g, '&lt;') : data.compare.stats.pointsAfter + ' points, ' + data.compare.stats.skipped + ' skipped') + '</span> · ' : '') + '<a style="color:#8cf" href="' + API + '/slide/' + way + '.png?activity=' + activity + '&moveEnds=' + ($('moveEnds').checked ? '1' : '0') + '" target="_blank">PNG</a> · <a style="color:#8cf" target="_blank" href="https://www.openstreetmap.org/edit?way=' + way + '">iD</a>';
 }
 $('form').onsubmit = (e) => { e.preventDefault(); run().catch(fail); };
 $('activity').onchange = showHeat;

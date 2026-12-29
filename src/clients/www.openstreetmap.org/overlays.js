@@ -1,4 +1,5 @@
 import { getHashParams } from '../common/hash.js';
+import { cycleHeatmaps } from '../common/layers.js';
 
 const overlaysHelpVar = `--overlays-help`;
 const overlaysSummaryVar = `--overlays-summary`;
@@ -148,33 +149,16 @@ function showNextHeatmap(context, heatmaps) {
   if (!heatmaps.length) return;
   const background = context.background();
   const enabled = new Set(background.overlayLayerSources().map(({ id }) => id));
-  const visible = heatmaps.filter(({ id }) => enabled.has(id));
-  const key = (sources) => sources.map(({ id }) => id).join(',');
-  if (cycle.shown !== key(visible)) cycle = {};
-
-  let next;
-  if (visible.length > 1) {
-    if (!cycle.wrapped) cycle.combination = visible;
-    next = [cycle.wrapped ? heatmaps[0] : visible[0]];
-    cycle.wrapped = false;
-  } else if (visible.length === 1) {
-    const index = heatmaps.indexOf(visible[0]);
-    if (index === heatmaps.length - 1 && cycle.combination) {
-      next = cycle.combination;
-      cycle.wrapped = true;
-    } else {
-      next = [heatmaps[(index + 1) % heatmaps.length]];
-    }
-  } else {
-    next = [heatmaps[0]];
-  }
+  const ids = heatmaps.map(({ id }) => id);
+  const result = cycleHeatmaps(ids, ids.filter((id) => enabled.has(id)), cycle);
+  cycle = result.cycle;
+  const next = heatmaps.filter(({ id }) => result.next.includes(id));
 
   for (const heatmap of heatmaps) {
     if (enabled.has(heatmap.id) !== next.includes(heatmap)) {
       background.toggleOverlayLayer(heatmap);
     }
   }
-  cycle.shown = key(next);
   showStravaHeatmap();
 
   context

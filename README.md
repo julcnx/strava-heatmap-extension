@@ -117,6 +117,7 @@ To enable the Strava Heatmap in GPX.studio:
 3. Choose a Strava Heatmap overlay from the list.
 4. If you see "Log in to Strava" on the map, click the gray extension icon to authenticate.
 5. Once logged in, use the extension icon to configure, reorder, or delete heatmap layers by activity and color.
+6. Press Shift + J to show the next Strava layer.
 
 ### Troubleshooting
 

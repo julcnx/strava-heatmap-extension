@@ -1,5 +1,11 @@
 import { setupAuthStatusChangeListener } from '../common/auth.js';
-import { parseLayerPresets, setupLayerPresetsChangeListener, getLayerConfigs } from '../common/layers.js';
+import {
+  parseLayerPresets,
+  setupLayerPresetsChangeListener,
+  getLayerConfigs,
+  getSwatch,
+  cycleHeatmaps,
+} from '../common/layers.js';
 import { PALETTES } from '../common/palettes.js';
 
 async function waitForGpxStudio(maxAttempts = 50, interval = 100) {
@@ -81,6 +87,9 @@ function getSavedVisibility() {
 
 // Keep each tab's selection independent of changes in other gpx.studio tabs.
 let tabVisibility = {};
+let overlays = [];
+let cycle = {};
+let toastTimer;
 function saveVisibility(visible) {
   Object.assign(tabVisibility, visible);
   try {
@@ -93,21 +102,80 @@ function saveVisibility(visible) {
   }
 }
 
+function setOverlays(visibility) {
+  window.gpxstudio.setOverlays(
+    'Strava Heatmap',
+    overlays.map(({ id, name, style }) => ({ id, name, style, visible: visibility[id] }))
+  );
+}
+
+function announce(shown) {
+  let toast = document.getElementById('strava-heatmap-toast');
+  if (!toast) {
+    toast = document.createElement('div');
+    toast.id = 'strava-heatmap-toast';
+    toast.setAttribute('role', 'status');
+    document.body.append(toast);
+  }
+  toast.textContent = '';
+  for (const { name, color } of shown) {
+    const swatch = document.createElement('span');
+    swatch.className = 'strava-heatmap-swatch';
+    swatch.style.backgroundImage = getSwatch(color);
+    const label = document.createElement('span');
+    label.textContent = name.replace(/^[\u{E0000}-\u{E007F}]+/u, '');
+    toast.append(swatch, label);
+  }
+  toast.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    toast.hidden = true;
+  }, 2000);
+}
+
+function showNextHeatmap() {
+  if (!overlays.length) return;
+  const ids = overlays.map(({ id }) => id);
+  const result = cycleHeatmaps(ids, ids.filter((id) => tabVisibility[id]), cycle);
+  cycle = result.cycle;
+  const visibility = Object.fromEntries(ids.map((id) => [id, result.next.includes(id)]));
+  setOverlays(visibility);
+  saveVisibility(visibility);
+  announce(overlays.filter(({ id }) => visibility[id]));
+}
+
+function onKeydown(event) {
+  if (
+    event.key?.toLowerCase() !== 'j' ||
+    !event.shiftKey ||
+    event.ctrlKey ||
+    event.altKey ||
+    event.metaKey ||
+    event.repeat ||
+    event.isComposing ||
+    event.defaultPrevented
+  )
+    return;
+  const target = event.target;
+  if (target?.isContentEditable || ['INPUT', 'SELECT', 'TEXTAREA'].includes(target?.tagName)) return;
+  event.preventDefault();
+  showNextHeatmap();
+}
+
 async function applyOverlays(layerPresets, authenticated, version) {
   console.log('[StravaHeatmapExt] Applying overlays to gpx.studio', { layerPresets, authenticated });
 
   if (window.gpxstudio.version === 2) {
     const layerConfigs = getLayerConfigs(layerPresets, authenticated, version, true);
     tabVisibility = getSavedVisibility();
-    window.gpxstudio.setOverlays(
-      'Strava Heatmap',
-      layerConfigs.map((config, index) => ({
-        id: config.id,
-        name: config.name,
-        style: getOverlayStyle(config, layerPresets[index].color, authenticated),
-        visible: tabVisibility[config.id],
-      }))
-    );
+    cycle = {};
+    overlays = layerConfigs.map((config, index) => ({
+      id: config.id,
+      name: config.name,
+      style: getOverlayStyle(config, layerPresets[index].color, authenticated),
+      color: layerPresets[index].color,
+    }));
+    setOverlays(tabVisibility);
     console.log('[StravaHeatmapExt] Successfully applied overlays to gpx.studio (API v2)');
     return;
   }
@@ -165,6 +233,7 @@ async function main() {
     // Remember the overlays the user shows or hides
     if (window.gpxstudio.version === 2) {
       window.gpxstudio.onVisibilityChange('Strava Heatmap', saveVisibility);
+      document.addEventListener('keydown', onKeydown);
       script.addEventListener('requestVisibleHeatmaps', () => {
         script.dataset.visibleHeatmaps = Object.keys(tabVisibility)
           .filter((id) => tabVisibility[id])

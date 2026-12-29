@@ -109,5 +109,5 @@
   "icons": {
     "48": "icons/icon-48.png"
   },
-  "minimum_chrome_version": "88"
+  "minimum_chrome_version": "120"
 }

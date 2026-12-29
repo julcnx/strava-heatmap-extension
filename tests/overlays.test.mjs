@@ -35,7 +35,15 @@ function createBackground(ids, enabled = []) {
   return background;
 }
 
-function setup(t, { hash = '', lastUsed } = {}) {
+function createHeatmaps(activities) {
+  return activities.map((activity) => ({
+    id: `strava-heatmap-${activity}`,
+    name: () => `Strava Heatmap ${activity}`,
+    stravaSwatch: `swatch-${activity}`,
+  }));
+}
+
+function setup(t, { hash = '', lastUsed, heatmaps = [], enabled = [] } = {}) {
   const document = new FakeDocument();
   const storage = new Map(lastUsed === undefined ? [] : [['overlays-last-used', lastUsed]]);
   const localStorage = {
@@ -57,21 +65,47 @@ function setup(t, { hash = '', lastUsed } = {}) {
   // iD's context: its keybinding, mode and OSM data layer
   const keys = {};
   const osmLayer = { on: true, enabled: (value) => (value === undefined ? osmLayer.on : (osmLayer.on = value)) };
+  const background = createBackground(['other'], enabled);
+  background.sources.push(...heatmaps);
+  const announced = [];
+  const flash = Object.assign(
+    () => {
+      const parts = [];
+      const selection = {
+        text: (value) => (parts.push(value), selection),
+        append: () => selection,
+        attr: () => selection,
+        style: (name, value) => (parts.push(`[${value}]`), selection),
+      };
+      flash.shown(selection);
+      announced.push(parts.join(''));
+    },
+    {
+      duration: () => flash,
+      iconName: () => flash,
+      iconClass: () => flash,
+      label: (label) => ((flash.shown = label), flash),
+    }
+  );
   const context = {
     keybinding: () => ({ on: (key, handler) => (keys[key] = handler) }),
     mode: () => context.currentMode,
     enter: (mode) => (context.currentMode = mode),
     layers: () => ({ layer: () => osmLayer }),
+    background: () => background,
+    ui: () => ({ flash }),
   };
-  bindOverlaysShortcuts(context);
-  const press = (key) => keys[key]({ stopImmediatePropagation() {}, preventDefault() {} });
+  bindOverlaysShortcuts(context, heatmaps);
+  const press = (key, event = {}) =>
+    keys[key]({ stopImmediatePropagation() {}, preventDefault() {}, ...event });
+  const shown = () => [...background.on].map((id) => id.replace('strava-heatmap-', '')).sort().join(',');
 
   const { body } = document;
   const state = () => ({
     classes: body.className,
     summary: body.style.getPropertyValue('--overlays-summary'),
   });
-  return { document, storage, rows, context, osmLayer, press, state, location };
+  return { document, storage, rows, context, osmLayer, press, state, location, background, announced, shown };
 }
 
 test('Shift + Q hides and shows all overlays', async (t) => {
@@ -118,6 +152,99 @@ test('Strava hidden stays hidden through Shift + Q', async (t) => {
   assert.deepEqual(state(), { classes: 'strava-hidden', summary: '"Strava hidden"' });
 });
 
+test('Shift + J shows the next configured Strava layer and wraps', async (t) => {
+  const heatmaps = createHeatmaps(['all', 'ride', 'run']);
+  const { press, shown, announced, storage } = setup(t, {
+    heatmaps,
+    enabled: ['other', 'strava-heatmap-all'],
+  });
+  press('⇧J');
+  assert.equal(shown(), 'other,ride');
+  press('⇧J');
+  assert.equal(shown(), 'other,run');
+  press('⇧J');
+  assert.equal(shown(), 'all,other');
+  assert.deepEqual(announced, ['[swatch-ride]ride', '[swatch-run]run', '[swatch-all]all']);
+  assert.equal(storage.has('overlays-last-used'), false);
+});
+
+test('Shift + J starts at the first layer when none is shown', async (t) => {
+  const { press, shown } = setup(t, { heatmaps: createHeatmaps(['all', 'ride']), enabled: ['other'] });
+  press('⇧J');
+  assert.equal(shown(), 'all,other');
+});
+
+test('Shift + J leaves a single configured layer shown', async (t) => {
+  const { press, shown, announced } = setup(t, {
+    heatmaps: createHeatmaps(['all']),
+    enabled: ['strava-heatmap-all'],
+  });
+  press('⇧J');
+  assert.equal(shown(), 'all');
+  assert.deepEqual(announced, ['[swatch-all]all']);
+});
+
+test('Shift + J from several layers shows them one by one, then together again', async (t) => {
+  const { press, shown, announced } = setup(t, {
+    heatmaps: createHeatmaps(['all', 'ride', 'run']),
+    enabled: ['strava-heatmap-ride', 'strava-heatmap-run'],
+  });
+  const seen = [];
+  for (let i = 0; i < 7; i++) {
+    press('⇧J');
+    seen.push(shown());
+  }
+  assert.deepEqual(seen, ['ride', 'run', 'ride,run', 'all', 'ride', 'run', 'ride,run']);
+  assert.equal(announced[2], '[swatch-ride]ride, [swatch-run]run');
+});
+
+test('Shift + J forgets the layers shown together after a manual change', async (t) => {
+  const heatmaps = createHeatmaps(['all', 'ride', 'run']);
+  const { press, shown, background } = setup(t, {
+    heatmaps,
+    enabled: ['strava-heatmap-all', 'strava-heatmap-ride'],
+  });
+  press('⇧J');
+  assert.equal(shown(), 'all');
+  background.toggleOverlayLayer(heatmaps[0]);
+  background.toggleOverlayLayer(heatmaps[2]);
+  press('⇧J');
+  assert.equal(shown(), 'all');
+  press('⇧J');
+  press('⇧J');
+  assert.equal(shown(), 'run');
+  press('⇧J');
+  assert.equal(shown(), 'all');
+});
+
+test('Shift + J shows the heatmap when it was hidden', async (t) => {
+  const options = { heatmaps: createHeatmaps(['all', 'ride']), enabled: ['strava-heatmap-all'] };
+  let { press, state } = setup(t, options);
+  press('⇧H');
+  press('⇧J');
+  assert.deepEqual(state(), { classes: '', summary: '"Visible"' });
+
+  ({ press, state } = setup(t, options));
+  press('⇧Q');
+  press('⇧J');
+  assert.deepEqual(state(), { classes: 'overlays-hidden strava-only', summary: '"Only Strava"' });
+});
+
+test('Shift + J ignores key repeat and does nothing without layers', async (t) => {
+  let { press, shown, announced } = setup(t, {
+    heatmaps: createHeatmaps(['all', 'ride']),
+    enabled: ['strava-heatmap-all'],
+  });
+  press('⇧J', { repeat: true });
+  assert.equal(shown(), 'all');
+  assert.deepEqual(announced, []);
+
+  ({ press, shown, announced } = setup(t, { enabled: ['other'] }));
+  press('⇧J');
+  assert.equal(shown(), 'other');
+  assert.deepEqual(announced, []);
+});
+
 test('Shift + W hides the OSM data and leaves an add mode, not a drawing', async (t) => {
   const { press, context, osmLayer } = setup(t);
   context.enter({ id: 'add-line' });
@@ -133,10 +260,10 @@ test('Shift + W hides the OSM data and leaves an add mode, not a drawing', async
   assert.equal(context.mode().id, 'draw-line');
 });
 
-test('the overlay list help and the shortcuts help mention Shift + Q, H and W', async (t) => {
+test('the overlay list help and the shortcuts help mention Shift + Q, H, J and W', async (t) => {
   const { document, rows, context } = setup(t);
   await setupOverlaysListeners(context);
-  assert.match(document.body.style.getPropertyValue('--overlays-help'), /\[Shift\+Q\].*\[Shift\+H\]/);
+  assert.match(document.body.style.getPropertyValue('--overlays-help'), /\[Shift\+Q\].*\[Shift\+H\].*\[Shift\+J\]/);
   assert.equal(document.body.style.getPropertyValue('--overlays-summary'), '"Visible"');
   assert.deepEqual(
     rows.map(({ shortcuts, text }) => (shortcuts ? `⇧${shortcuts[0]} ${text}` : text)),
@@ -144,6 +271,7 @@ test('the overlay list help and the shortcuts help mention Shift + Q, H and W', 
       'shortcuts.browsing.display_options.background',
       '⇧Q Toggle Overlays Visibility',
       '⇧H Toggle Strava Heatmap Visibility',
+      '⇧J Show Next Strava Heatmap Layer',
       '⇧W shortcuts.browsing.display_options.osm_data',
       'shortcuts.browsing.display_options.minimap',
     ]
@@ -151,7 +279,7 @@ test('the overlay list help and the shortcuts help mention Shift + Q, H and W', 
 
   // Not added twice when iD restarts its UI
   await injectOverlaysShortcuts();
-  assert.equal(rows.length, 5);
+  assert.equal(rows.length, 6);
 });
 
 test('ticking an overlay shows the overlays again and remembers the selection', async (t) => {

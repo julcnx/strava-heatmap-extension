@@ -2,6 +2,7 @@ import { getExtensionName } from '../extension.js';
 
 export async function showNotification(options) {
   const {
+    id,
     message,
     iconGray = false,
     autoClose = true,
@@ -28,7 +29,9 @@ export async function showNotification(options) {
     notificationOptions.buttons = buttons;
   }
 
-  const notificationId = await browser.notifications.create(notificationOptions);
+  const notificationId = id
+    ? await browser.notifications.create(id, notificationOptions)
+    : await browser.notifications.create(notificationOptions);
 
   // Set up button click listener if callback provided
   if (onClick) {

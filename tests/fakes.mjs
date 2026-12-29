@@ -283,6 +283,11 @@ export function createBrowser({ name = 'Strava Heatmap', version = '1.2.3', stor
         browser.tabs.created.push(properties);
         return { id: browser.tabs.created.length };
       },
+      async get(id) {
+        return { id };
+      },
+      async update() {},
+      async remove() {},
     },
     runtime: {
       lastError: undefined,
@@ -290,11 +295,15 @@ export function createBrowser({ name = 'Strava Heatmap', version = '1.2.3', stor
     },
     notifications: {
       shown: [],
-      async create(options) {
+      cleared: [],
+      async create(...args) {
+        const options = args.pop();
         browser.notifications.shown.push(options);
-        return `notification-${browser.notifications.shown.length}`;
+        return args[0] ?? `notification-${browser.notifications.shown.length}`;
       },
-      async clear() {},
+      async clear(id) {
+        browser.notifications.cleared.push(id);
+      },
       onClicked: { addListener() {}, removeListener() {} },
     },
     // As in Chrome: create() reports a duplicate id through lastError in its

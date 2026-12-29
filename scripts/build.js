@@ -7,10 +7,12 @@ const DIST = path.join(process.cwd(), 'dist');
 const MANIFEST = 'manifest.json';
 const FOLDERS = ['icons', 'lib', 'src'];
 
+const IN_DIST = { cwd: DIST, stdio: 'ignore' };
+
 // Function to copy shared files
 function copySharedFiles() {
   const folders = FOLDERS.map((folder) => path.join('..', folder)).join(' ');
-  execSync(`cd ${DIST} && cp -r ${folders} .`, { stdio: 'ignore' });
+  execSync(`cp -r ${folders} .`, IN_DIST);
 }
 
 // Function to create a zip file
@@ -18,15 +20,13 @@ function createZip(zipFileName, manifest) {
   fs.writeFileSync(path.join(DIST, MANIFEST), JSON.stringify(manifest, null, 2));
 
   const folders = FOLDERS.map((folder) => path.join(folder, '*')).join(' ');
-  execSync(`cd ${DIST} && zip -r ${zipFileName} ${MANIFEST} ${folders}`, {
-    stdio: 'ignore',
-  });
+  execSync(`zip -r ${zipFileName} ${MANIFEST} ${folders}`, IN_DIST);
 }
 
 // Function to clean up the dist folder
 function cleanUp() {
-  const folders = FOLDERS.map((folder) => path.join(DIST, folder)).join(' ');
-  execSync(`cd ${DIST} && rm -rf ${MANIFEST} ${folders}`, { stdio: 'ignore' });
+  const folders = FOLDERS.join(' ');
+  execSync(`rm -rf ${MANIFEST} ${folders}`, IN_DIST);
 }
 
 // Function to remove [DEV] suffix from name if present
@@ -102,9 +102,7 @@ manifestFirefox.name = getProductionName(manifest.name);
 createZip(firefoxZip, manifestFirefox);
 
 // Unzip Chrome version
-execSync(`cd ${DIST} && unzip -q ${chromeZip} -d ${version}-chrome`, {
-  stdio: 'ignore',
-});
+execSync(`unzip -q ${chromeZip} -d ${version}-chrome`, IN_DIST);
 
 // Clean up dist folder
 cleanUp();

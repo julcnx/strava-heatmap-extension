@@ -2,6 +2,11 @@
 
 ## Versions
 
+### `0.17.2` (2026-12-31)
+
+- The login notification now clears after sign-in even if the background worker restarted (#62).
+- Fixed missing styles in the popup and iD on older browsers (#64).
+
 ### `0.17.1` (2026-12-21)
 
 - [iD] The new Follow Heatmap toolbar group lets you choose which activity to follow when drawing, continuing or sliding ways. It remembers your choice across sessions and is disabled when iD editing is unavailable.

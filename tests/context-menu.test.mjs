@@ -26,21 +26,29 @@ test('the icon menu has About, Help, then the Strava account items', async (t) =
   const { browser, menu, errors } = await setup(t);
   await menu.createContextMenu();
   assert.deepEqual(visibleItems(browser), [
-    'openStrava: Open in Strava',
     'about: About this Extension',
     'help: Help',
     '---',
+    'openStrava: Open in Strava ↗',
     'account: Log in to Strava',
-    'resetCookies: Reset Heatmap Login',
   ]);
   assert.ok(browser.contextMenus.items.every(({ contexts }) => contexts.join() === 'action'));
   assert.deepEqual(errors, []);
 });
 
-test('a development build adds Expire Strava Cookies', async (t) => {
+test('a development build adds both login troubleshooting actions', async (t) => {
   const { browser, menu } = await setup(t, { name: 'Strava Heatmap [DEV]' });
   await menu.createContextMenu();
-  assert.equal(visibleItems(browser).at(-1), 'expireCookies: 🤖 Expire Strava Cookies');
+  assert.deepEqual(visibleItems(browser).slice(5), [
+    'resetCookies: 🤖 Reset Heatmap Login',
+    'expireCookies: 🤖 Expire Strava Cookies',
+  ]);
+  for (const authenticated of [true, false]) {
+    await menu.updateContextMenuAuth(authenticated);
+    for (const item of browser.contextMenus.items.slice(5)) {
+      assert.equal(item.enabled, authenticated);
+    }
+  }
 });
 
 test('building the menu twice at once creates no duplicate items (#50)', async (t) => {
@@ -48,11 +56,11 @@ test('building the menu twice at once creates no duplicate items (#50)', async (
   // onStartup and onInstalled (Chrome update) fire together
   await Promise.all([menu.createContextMenu(), menu.createContextMenu()]);
   assert.deepEqual(errors, []);
-  assert.equal(browser.contextMenus.items.length, 6);
+  assert.equal(browser.contextMenus.items.length, 5);
 
   await menu.createContextMenu();
   assert.deepEqual(errors, []);
-  assert.equal(browser.contextMenus.items.length, 6);
+  assert.equal(browser.contextMenus.items.length, 5);
 });
 
 test('the account items follow the login status', async (t) => {
@@ -62,11 +70,11 @@ test('the account items follow the login status', async (t) => {
 
   await menu.updateContextMenuAuth(true);
   assert.equal(item('account').title, 'Sign out from Strava');
-  assert.equal(item('resetCookies').enabled, true);
+  assert.equal(item('resetCookies'), undefined);
 
   await menu.updateContextMenuAuth(false);
   assert.equal(item('account').title, 'Log in to Strava');
-  assert.equal(item('resetCookies').enabled, false);
+  assert.equal(item('resetCookies'), undefined);
 });
 
 test('About and Help open their pages, Help for this version', async (t) => {

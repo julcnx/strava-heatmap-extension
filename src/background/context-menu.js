@@ -61,11 +61,6 @@ async function openStrava(tab) {
 
 const CONTEXT_MENU_ITEMS = [
   {
-    id: 'openStrava',
-    title: 'Open in Strava',
-    action: openStrava,
-  },
-  {
     id: 'about',
     title: `About this Extension`,
     action: () => browser.tabs.create({ url: `src/about/index.html` }),
@@ -80,6 +75,11 @@ const CONTEXT_MENU_ITEMS = [
     title: null,
   },
   {
+    id: 'openStrava',
+    title: 'Open in Strava ↗',
+    action: openStrava,
+  },
+  {
     id: 'account',
     title: 'Log in to Strava',
     titleAuth: 'Sign out from Strava',
@@ -88,14 +88,14 @@ const CONTEXT_MENU_ITEMS = [
       return credentials ? openLogout() : openLogin(tab.id);
     },
   },
-  {
-    id: 'resetCookies',
-    title: 'Reset Heatmap Login',
-    action: () => resetCredentials(),
-    requiresAuth: true,
-  },
   ...(isDevelopment()
     ? [
+        {
+          id: 'resetCookies',
+          title: '🤖 Reset Heatmap Login',
+          action: () => resetCredentials(),
+          requiresAuth: true,
+        },
         {
           id: 'expireCookies',
           title: '🤖 Expire Strava Cookies',

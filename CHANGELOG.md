@@ -4,6 +4,7 @@
 
 ### `0.17.2` (2026-12-31)
 
+- The right-click menu now groups Open in Strava with the account action. Reset Heatmap Login is only available in development builds.
 - The login notification now clears after sign-in even if the background worker restarted (#62).
 - Fixed missing styles in the popup and iD on older browsers (#64).
 

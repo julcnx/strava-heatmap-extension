@@ -1,6 +1,6 @@
 import { showNotification } from './notifications.js';
 
-let authNotificationId = null;
+const AUTH_NOTIFICATION_ID = 'strava-heatmap-login';
 
 export async function redirectComplete(tabId, sender) {
   try {
@@ -11,10 +11,7 @@ export async function redirectComplete(tabId, sender) {
     }
 
     // Clear auth notification if it exists
-    if (authNotificationId) {
-      await browser.notifications.clear(authNotificationId);
-      authNotificationId = null;
-    }
+    await browser.notifications.clear(AUTH_NOTIFICATION_ID);
 
     console.debug(
       `[StravaHeatmapExt] Redirect complete, login returned to tab ${tabId}.`
@@ -33,7 +30,8 @@ export function openLogout() {
 
 export async function openLogin(tabId) {
   // Show notification
-  authNotificationId = await showNotification({
+  await showNotification({
+    id: AUTH_NOTIFICATION_ID,
     message:
       'Connecting to Strava... This tab will close automatically once fully authenticated.',
     iconGray: true,

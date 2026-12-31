@@ -33,7 +33,13 @@ Work directly on `vX.Y.Z`: don't create extra branches for it.
 
 ### When releasing
 
+When the user requests a release or confirms submission to either store for review, complete the release steps automatically unless the user explicitly asks to hold the push. Do this even when the immediate request is to close PRs or issues. Do not wait for store approval or a separate push request. Preparing a test build alone does not trigger a release.
+
+If the build has already been submitted, use the exact commit that produced it and resume at the first unfinished step. Keep later changes out of the release.
+
 1. Run `npm test`, and update the `CHANGELOG.md` date to the release day.
 2. Build the store zips with `npm run build` (`dist/X.Y.Z-chrome.zip`, `dist/X.Y.Z-firefox.zip`).
 3. Fast-forward `master` to `vX.Y.Z`, then push `master` and `vX.Y.Z`.
-4. Never delete version branches: the logged-out fallback image URL points at `refs/heads/vX.Y.Z` (see `getTileTemplate` in `src/clients/common/layers.js`). An unreleased version branch can be renamed: nothing points at it yet.
+4. Run `git ls-remote origin refs/heads/master refs/heads/vX.Y.Z` and verify both remote tips match the release commit before closing related PRs or issues. Report both branches and the verified commit hash. If the fast-forward, push or verification fails, report the blocker and keep the release open. Never force-push.
+
+Never delete version branches. The logged-out fallback image URL points at `refs/heads/vX.Y.Z` (see `getTileTemplate` in `src/clients/common/layers.js`). An unreleased version branch can be renamed because nothing points at it yet.

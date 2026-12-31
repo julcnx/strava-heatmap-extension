@@ -1,0 +1,27 @@
+#strava-heatmap-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.8);
+  color: #fff;
+  font: 14px system-ui, sans-serif;
+  pointer-events: none;
+}
+
+#strava-heatmap-toast[hidden] {
+  display: none;
+}
+
+#strava-heatmap-toast .strava-heatmap-swatch {
+  width: 26px;
+  height: 11px;
+  border: 1px solid rgba(128, 128, 128, 0.5);
+  border-radius: 3px;
+}

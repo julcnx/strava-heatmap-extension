@@ -1,4 +1,5 @@
 import { getHashParams } from '../common/hash.js';
+import { cycleHeatmaps } from '../common/layers.js';
 
 const overlaysHelpVar = `--overlays-help`;
 const overlaysSummaryVar = `--overlays-summary`;
@@ -8,8 +9,11 @@ const stravaHiddenClass = 'strava-hidden';
 const stravaOnlyClass = 'strava-only';
 const storageKeyLastUsed = 'overlays-last-used';
 
-export function bindOverlaysShortcuts(context) {
+let cycle = {};
+
+export function bindOverlaysShortcuts(context, heatmaps = []) {
   const keybinding = context.keybinding();
+  cycle = {};
 
   keybinding.on(iD.uiCmd('⇧Q'), function (d3_event) {
     d3_event.stopImmediatePropagation();
@@ -21,6 +25,12 @@ export function bindOverlaysShortcuts(context) {
     d3_event.stopImmediatePropagation();
     d3_event.preventDefault();
     toggleStravaVisibility();
+  });
+
+  keybinding.on(iD.uiCmd('⇧J'), function (d3_event) {
+    d3_event.stopImmediatePropagation();
+    d3_event.preventDefault();
+    if (!d3_event.repeat) showNextHeatmap(context, heatmaps);
   });
 
   keybinding.on(iD.uiCmd('⇧W'), function (d3_event) {
@@ -82,7 +92,7 @@ function updateOverlaySummary() {
 
 function updateOverlaysHelpText() {
   const helpText = [
-    'ℹ️ Use [Shift+Q] to toggle the visibility of all overlays, [Shift+H] only the Strava heatmap.',
+    'ℹ️ Use [Shift+Q] to toggle the visibility of all overlays, [Shift+H] only the Strava heatmap, [Shift+J] to show the next Strava layer.',
     'Previously used overlays persist between sessions.',
   ]
     .join(' ')
@@ -114,6 +124,51 @@ function toggleStravaVisibility() {
   updateOverlaySummary();
 }
 
+function showStravaHeatmap() {
+  const { classList } = document.body;
+  classList.remove(stravaHiddenClass);
+  if (classList.contains(overlaysHiddenClass)) classList.add(stravaOnlyClass);
+  updateOverlaySummary();
+}
+
+function heatmapsLabel(heatmaps) {
+  return (selection) => {
+    selection.text('');
+    heatmaps.forEach((heatmap, index) => {
+      const name = heatmap.name().replace(/^.*?Strava Heatmap /, '');
+      selection
+        .append('span')
+        .attr('class', 'strava-heatmap-swatch')
+        .style('background-image', heatmap.stravaSwatch);
+      selection.append('span').text(index < heatmaps.length - 1 ? `${name}, ` : name);
+    });
+  };
+}
+
+function showNextHeatmap(context, heatmaps) {
+  if (!heatmaps.length) return;
+  const background = context.background();
+  const enabled = new Set(background.overlayLayerSources().map(({ id }) => id));
+  const ids = heatmaps.map(({ id }) => id);
+  const result = cycleHeatmaps(ids, ids.filter((id) => enabled.has(id)), cycle);
+  cycle = result.cycle;
+  const next = heatmaps.filter(({ id }) => result.next.includes(id));
+
+  for (const heatmap of heatmaps) {
+    if (enabled.has(heatmap.id) !== next.includes(heatmap)) {
+      background.toggleOverlayLayer(heatmap);
+    }
+  }
+  showStravaHeatmap();
+
+  context
+    .ui()
+    .flash.duration(2000)
+    .iconName('#iD-icon-layers')
+    .iconClass('operation')
+    .label(heatmapsLabel(next))();
+}
+
 export async function injectOverlaysShortcuts() {
   await iD.fileFetcher.get('shortcuts');
   const cache = iD.fileFetcher.cache?.();
@@ -142,6 +197,11 @@ export async function injectOverlaysShortcuts() {
       modifiers: ['⇧'],
       shortcuts: ['H'],
       text: 'Toggle Strava Heatmap Visibility',
+    },
+    {
+      modifiers: ['⇧'],
+      shortcuts: ['J'],
+      text: 'Show Next Strava Heatmap Layer',
     },
     {
       modifiers: ['⇧'],

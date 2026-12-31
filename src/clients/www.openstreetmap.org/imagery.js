@@ -71,7 +71,7 @@ export async function applyImagery(context, layerPresets, authenticated, version
   restoreOverlays(background, defaultOverlaysHash);
 
   // ensure overlay shortcuts are re-binded
-  bindOverlaysShortcuts(context);
+  bindOverlaysShortcuts(context, configuredHeatmaps);
 
   console.log(
     `[StravaHeatmapExt] Updated iD imagery with Strava layer configs`,

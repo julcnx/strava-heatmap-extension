@@ -205,6 +205,26 @@ export function getLayerConfigs(
   );
 }
 
+export function cycleHeatmaps(ids, visible, cycle = {}) {
+  if (cycle.shown !== visible.join(',')) cycle = {};
+  let next;
+  if (visible.length > 1) {
+    next = [cycle.wrapped ? ids[0] : visible[0]];
+    cycle = { combination: cycle.wrapped ? cycle.combination : visible };
+  } else if (visible.length === 1) {
+    const index = ids.indexOf(visible[0]);
+    if (index === ids.length - 1 && cycle.combination) {
+      next = cycle.combination;
+      cycle = { ...cycle, wrapped: true };
+    } else {
+      next = [ids[(index + 1) % ids.length]];
+    }
+  } else {
+    next = [ids[0]];
+  }
+  return { next, cycle: { ...cycle, shown: next.join(',') } };
+}
+
 export function setupLayerPresetsChangeListener(callback) {
   window.addEventListener('message', (event) => {
     if (event.source !== window) return; // ignore messages from iframes

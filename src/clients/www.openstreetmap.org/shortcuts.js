@@ -5,6 +5,7 @@
 const SHORTCUTS = [
   ['⇧', 'Q', 'Toggle all overlays, including the Strava heatmap'],
   ['⇧', 'H', 'Toggle only the Strava heatmap'],
+  ['⇧', 'J', 'Show the next Strava heatmap layer'],
   ['⇧', 'W', 'Toggle the OpenStreetMap data'],
   ['⇧', 'S', 'Slide the selected line along the Strava heatmap'],
   ['', '4', 'Draw a line along the Strava heatmap'],

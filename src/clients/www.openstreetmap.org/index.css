@@ -21,65 +21,64 @@ img[src*='/globalheat/'][src*='heatmap-color=bluered&'] {
   filter: url(#strava-heatmap-bluered);
 }
 
-body {
-  .section.section-overlay-list {
-    .disclosure-content::before {
-      content: var(--overlays-help);
-      padding-bottom: 8px;
-      display: block;
-    }
-    summary.hide-toggle {
-      width: auto;
-    }
-    summary.hide-toggle::after {
-      line-height: 25px;
-      content: var(--overlays-summary);
-      float: right;
-      font-size: 12px;
-      font-weight: 400;
-    }
-  }
-  .strava-heatmap-swatch {
-    display: inline-block;
-    width: 26px;
-    height: 11px;
-    margin-right: 7px;
-    border: 1px solid rgba(128, 128, 128, 0.5);
-    border-radius: 3px;
-    background-origin: border-box;
-    vertical-align: -1px;
-  }
-  &.strava-hidden:not(.overlays-hidden) .strava-heatmap-swatch,
-  &.overlays-hidden:not(.strava-only) .strava-heatmap-swatch {
-    opacity: 0.4;
-  }
-  &.strava-hidden:not(.overlays-hidden) {
-    .layer.layer-overlay img[src*='/globalheat/'],
-    .layer.layer-overlay img[src*='/heatmap-fallback.png'] {
-      display: none;
-    }
-    .layer-list.layer-overlay-list .strava-heatmap-label {
-      color: #888;
-    }
-  }
-  &.overlays-hidden.strava-only {
-    .layer.layer-overlay
-      img:not([src*='/globalheat/'], [src*='/heatmap-fallback.png']) {
-      display: none;
-    }
-    .layer-list.layer-overlay-list li label > span:not(.strava-heatmap-label) {
-      color: #888;
-    }
-  }
-  &.overlays-hidden:not(.strava-only) {
-    .layer.layer-overlay {
-      display: none;
-    }
-    .layer-list.layer-overlay-list li label,
-    .section.section-overlay-list summary.hide-toggle {
-      color: #888;
-    }
-  }
+body .section.section-overlay-list .disclosure-content::before {
+  content: var(--overlays-help);
+  padding-bottom: 8px;
+  display: block;
+}
+
+body .section.section-overlay-list summary.hide-toggle {
+  width: auto;
+}
+
+body .section.section-overlay-list summary.hide-toggle::after {
+  line-height: 25px;
+  content: var(--overlays-summary);
+  float: right;
+  font-size: 12px;
+  font-weight: 400;
+}
+
+body .strava-heatmap-swatch {
+  display: inline-block;
+  width: 26px;
+  height: 11px;
+  margin-right: 7px;
+  border: 1px solid rgba(128, 128, 128, 0.5);
+  border-radius: 3px;
+  background-origin: border-box;
+  vertical-align: -1px;
+}
+
+body.strava-hidden:not(.overlays-hidden) .strava-heatmap-swatch,
+body.overlays-hidden:not(.strava-only) .strava-heatmap-swatch {
+  opacity: 0.4;
+}
+
+body.strava-hidden:not(.overlays-hidden) .layer.layer-overlay img[src*='/globalheat/'],
+body.strava-hidden:not(.overlays-hidden) .layer.layer-overlay img[src*='/heatmap-fallback.png'] {
+  display: none;
+}
+
+body.strava-hidden:not(.overlays-hidden) .layer-list.layer-overlay-list .strava-heatmap-label {
+  color: #888;
+}
+
+body.overlays-hidden.strava-only .layer.layer-overlay img:not([src*='/globalheat/'], [src*='/heatmap-fallback.png']) {
+  display: none;
+}
+
+body.overlays-hidden.strava-only .layer-list.layer-overlay-list li label > span:not(.strava-heatmap-label) {
+  color: #888;
+}
+
+body.overlays-hidden:not(.strava-only) .layer.layer-overlay {
+  display: none;
+}
+
+body.overlays-hidden:not(.strava-only) .layer-list.layer-overlay-list li label,
+body.overlays-hidden:not(.strava-only) .section.section-overlay-list summary.hide-toggle {
+  color: #888;
 }
 
 .strava-slide-sprite {
@@ -99,79 +98,79 @@ body {
   color: var(--text-color, #333);
   font-size: 13px;
   box-shadow: 0 8px 32px #0006;
+}
 
-  header {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    margin-bottom: 14px;
-  }
+.strava-slide-dialog header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 14px;
+}
 
-  header img {
-    width: 32px;
-    height: 32px;
-    border-radius: 7px;
-  }
+.strava-slide-dialog header img {
+  width: 32px;
+  height: 32px;
+  border-radius: 7px;
+}
 
-  h3 {
-    margin: 0;
-    font-size: 16px;
-    font-weight: 600;
-    outline: none;
-  }
+.strava-slide-dialog h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  outline: none;
+}
 
-  p {
-    margin-bottom: 8px;
-    font-size: 13px;
-  }
+.strava-slide-dialog p {
+  margin-bottom: 8px;
+  font-size: 13px;
+}
 
-  progress {
-    width: 100%;
-    height: 8px;
-    appearance: none;
-    border: 0;
-    border-radius: 4px;
-    overflow: hidden;
-    background: var(--bg-color-3, #ececec);
-  }
+.strava-slide-dialog progress {
+  width: 100%;
+  height: 8px;
+  appearance: none;
+  border: 0;
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--bg-color-3, #ececec);
+}
 
-  progress[hidden] {
-    display: none;
-  }
+.strava-slide-dialog progress[hidden] {
+  display: none;
+}
 
-  progress::-webkit-progress-bar {
-    background: var(--bg-color-3, #ececec);
-  }
+.strava-slide-dialog progress::-webkit-progress-bar {
+  background: var(--bg-color-3, #ececec);
+}
 
-  progress::-webkit-progress-value {
-    background: #fc4c02;
-  }
+.strava-slide-dialog progress::-webkit-progress-value {
+  background: #fc4c02;
+}
 
-  progress::-moz-progress-bar {
-    background: #fc4c02;
-  }
+.strava-slide-dialog progress::-moz-progress-bar {
+  background: #fc4c02;
+}
 
-  button {
-    height: 34px;
-    padding: 0 16px;
-    border-radius: 6px;
-    background: var(--bg-color-3, #ececec);
-    color: inherit;
-    font-size: 13px;
-    font-weight: 600;
-  }
+.strava-slide-dialog button {
+  height: 34px;
+  padding: 0 16px;
+  border-radius: 6px;
+  background: var(--bg-color-3, #ececec);
+  color: inherit;
+  font-size: 13px;
+  font-weight: 600;
+}
 
-  .strava-slide-buttons {
-    display: flex;
-    justify-content: flex-end;
-    gap: 8px;
-    margin-top: 16px;
-  }
+.strava-slide-dialog .strava-slide-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
 
-  button:focus-visible {
-    outline: 2px solid #fc4c02;
-    outline-offset: 2px;
-  }
+.strava-slide-dialog button:focus-visible {
+  outline: 2px solid #fc4c02;
+  outline-offset: 2px;
 }
 
 .strava-slide-dialog::backdrop {
